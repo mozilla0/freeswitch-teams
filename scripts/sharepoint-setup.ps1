@@ -116,7 +116,9 @@ foreach ($f in $fields) {
 if ($PSCmdlet.ShouldProcess($library, 'Vererbung unterbrechen (nur Besitzer)')) {
     Set-PnPList -Identity $library -BreakRoleInheritance -CopyRoleAssignments:$false -ClearSubscopes | Out-Null
     $owners = Get-PnPGroup -AssociatedOwnerGroup
-    Set-PnPListPermission -Identity $library -Group $owners -AddRole 'Full Control'
+    # Rolle über den Typ suchen, der Name ist sprachabhängig (z. B. «Vollzugriff»)
+    $full = Get-PnPRoleDefinition | Where-Object { $_.RoleTypeKind -eq 'Administrator' } | Select-Object -First 1
+    Set-PnPListPermission -Identity $library -Group $owners -AddRole $full.Name
     Write-Host 'Bibliothek: nur Site-Besitzer haben Zugriff auf alle Aufnahmen.'
 }
 
