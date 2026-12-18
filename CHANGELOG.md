@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.12.1] – 2026-12-18
+
+### Behoben
+
+- Weboberfläche nutzt die ganze Fensterbreite (bisher höchstens 1400 Pixel), damit der Anrufverlauf mit Details ohne seitliches Scrollen Platz hat
+
 ## [0.12.0] – 2026-12-18
 
 ### Neu
