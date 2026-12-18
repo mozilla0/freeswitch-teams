@@ -1,9 +1,9 @@
 [package]
 name = "sbc-gui"
-version = "0.7.0"
+version = "0.7.1"
 edition = "2021"
 description = "Weboberfläche für den FreeSWITCH-Teams-SBC"
-license = "MIT"
+license = "AGPL-3.0-only"
 publish = false
 
 [dependencies]

@@ -547,4 +547,4 @@ CHANGELOG.md                Änderungen; oberste Version = App-Version
 
 ## Lizenz
 
-FreeSWITCH steht unter der MPL 1.1, die Schrift Sora unter der SIL Open Font License 1.1 (`gui/web/fonts/OFL.txt`). Konfiguration, Skripte und Weboberfläche in diesem Repo stehen unter der MIT-Lizenz (`LICENSE`).
+FreeSWITCH steht unter der MPL 1.1, die Schrift Sora unter der SIL Open Font License 1.1 (`gui/web/fonts/OFL.txt`). Konfiguration, Skripte und Weboberfläche in diesem Repo stehen unter der **GNU Affero General Public License v3.0** (`LICENSE`, SPDX `AGPL-3.0-only`). Wer den SBC verändert und anderen über ein Netzwerk zur Verfügung stellt (z. B. als gehosteten Dienst), muss den geänderten Quellcode diesen Nutzern ebenfalls zugänglich machen.
