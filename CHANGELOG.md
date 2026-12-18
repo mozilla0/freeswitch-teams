@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.9.1] – 2026-12-18
+
+### Behoben
+
+- `deploy/ops.sh update` konnte nach der Sicherung ohne Meldung abbrechen. Die Abfrage der Images ist robuster, und bei einem Fehler nennt das Skript jetzt Zeile und Befehl
+
 ## [0.9.0] – 2026-12-18
 
 ### Neu

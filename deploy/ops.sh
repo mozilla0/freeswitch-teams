@@ -7,6 +7,8 @@
 #   backup    .env, secrets/, conf/ und Einstellungen der Weboberfläche sichern
 #   log       Logs anzeigen (freeswitch oder gui)
 set -euo pipefail
+# Bei einem Fehler nicht stillschweigend abbrechen, sondern Zeile und Befehl nennen
+trap 'echo "FEHLER in deploy/ops.sh Zeile $LINENO: $BASH_COMMAND" >&2' ERR
 
 cd "$(dirname "$0")/.."
 OPS_DIR=.ops
@@ -16,7 +18,17 @@ mkdir -p "$OPS_DIR" "$BACKUP_DIR"
 
 get_env() { sed -n "s/^$1=//p" .env 2>/dev/null | tail -n1; }
 
-image_of() { docker compose config --images "$1" 2>/dev/null | head -n1; }
+# Image eines Dienstes laut docker-compose.yml (ohne Abbruch, falls docker compose
+# die Abfrage nicht kennt; dann aus dem laufenden Container)
+image_of() {
+  local img id
+  img="$(docker compose config --images "$1" 2>/dev/null | sed -n 1p || true)"
+  if [ -z "$img" ]; then
+    id="$(docker compose ps -q "$1" 2>/dev/null || true)"
+    [ -n "$id" ] && img="$(docker inspect -f '{{.Config.Image}}' "$id" 2>/dev/null || true)"
+  fi
+  printf '%s' "$img"
+}
 
 check_no_secret() {
   if grep -Eq '^(ENTRA_CLIENT_SECRET|CLIENT_SECRET|GUI_CLIENT_SECRET|GUI_OIDC_SECRET)=.+' .env; then
@@ -78,7 +90,7 @@ cmd_backup() {
   chmod 600 "$file"
   echo "Sicherung: $file"
   # Nur die letzten 10 Sicherungen behalten
-  find "$BACKUP_DIR" -maxdepth 1 -name 'sbc-*.tar.gz' -printf '%T@ %p\n' | sort -rn | tail -n +11 | cut -d' ' -f2- | xargs -r rm -f
+  find "$BACKUP_DIR" -maxdepth 1 -name 'sbc-*.tar.gz' -printf '%T@ %p\n' | sort -rn | tail -n +11 | cut -d' ' -f2- | xargs -r rm -f || true
 }
 
 save_rollback_point() {
@@ -86,12 +98,12 @@ save_rollback_point() {
   for s in "${SERVICES[@]}"; do
     img="$(image_of "$s")"
     id="$(docker inspect -f '{{.Image}}' "$(docker compose ps -q "$s")" 2>/dev/null || true)"
-    if [ -n "$id" ]; then
+    if [ -n "$id" ] && [ -n "$img" ]; then
       docker tag "$id" "${img%:*}:rollback"
       echo "$s ${img%:*}:rollback" >> "$OPS_DIR/rollback.new"
     fi
   done
-  [ -f "$OPS_DIR/rollback.new" ] && mv "$OPS_DIR/rollback.new" "$OPS_DIR/rollback"
+  if [ -f "$OPS_DIR/rollback.new" ]; then mv "$OPS_DIR/rollback.new" "$OPS_DIR/rollback"; fi
   if [ -d .git ]; then git rev-parse HEAD > "$OPS_DIR/rollback-rev"; fi
 }
 
