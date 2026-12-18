@@ -14,5 +14,10 @@
   <X-PRE-PROCESS cmd="set" data="log_level=${LOG_LEVEL}"/>
   <X-PRE-PROCESS cmd="set" data="max_sessions=${MAX_SESSIONS}"/>
   <X-PRE-PROCESS cmd="set" data="block_premium=${BLOCK_PREMIUM}"/>
+  <X-PRE-PROCESS cmd="set" data="intl_deny_regex=${INTL_DENY_REGEX}"/>
+  <X-PRE-PROCESS cmd="set" data="blocked_prefix_regex=${BLOCKED_PREFIX_REGEX}"/>
+  <X-PRE-PROCESS cmd="set" data="max_calls_per_user=${MAX_CALLS_PER_USER}"/>
+  <X-PRE-PROCESS cmd="set" data="max_outbound_calls=${MAX_OUTBOUND_CALLS}"/>
+  <X-PRE-PROCESS cmd="set" data="max_call_seconds=${MAX_CALL_SECONDS}"/>
   <X-PRE-PROCESS cmd="set" data="esl_password=${X_ESL_PASSWORD}"/>
 </include>

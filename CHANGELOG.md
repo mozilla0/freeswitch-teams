@@ -2,6 +2,26 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.6.0] – 2026-12-18
+
+### Sicherheit
+
+- Schutz vor Missbrauch (Gebührenbetrug): Anrufe aus Teams nur in erlaubte Länder (`ALLOWED_COUNTRY_CODES`), immer gesperrte Vorwahlen für Satelliten- und Sonderdienste (`BLOCKED_PREFIXES`), Begrenzung gleichzeitiger Gespräche pro Absender und gesamt (`MAX_CALLS_PER_USER`, `MAX_OUTBOUND_CALLS`), Höchstdauer (`MAX_CALL_MINUTES`). Notrufe und Kurznummern sind ausgenommen. Alle Werte in der Weboberfläche einstellbar
+- Warnung bei auffällig vielen Auslandsanrufen pro Stunde (`FRAUD_ALERT_PER_HOUR`) in der Übersicht und im Log
+- Weiterleitungen aus Teams (REFER) nur noch an Ziele bei `*.pstnhub.microsoft.com`
+- Abmelden sperrt das Sitzungs-Cookie serverseitig bis zu seinem Ablauf
+- Log nur noch für Admins; Leser sehen Rufnummern in der Gesprächsliste gekürzt
+- Warnung in der Übersicht, wenn die TLS-Prüfung zu Teams ausgeschaltet ist
+
+### Neu
+
+- Lizenzdatei (MIT)
+- README: Abschnitt «Schutz vor Missbrauch» mit Empfehlungen für Teams, Entra ID und Provider
+
+### Geändert
+
+- `IMAGE_TAG`: Empfehlung, im Betrieb eine feste Version statt `latest` zu verwenden
+
 ## [0.5.0] – 2026-12-18
 
 ### Neu

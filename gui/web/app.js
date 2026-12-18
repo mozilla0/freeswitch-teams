@@ -153,7 +153,7 @@ async function showApp() {
   refreshCalls();
   timers.push(setInterval(refreshStatus, 5000));
   timers.push(setInterval(refreshCalls, 3000));
-  startLog();
+  if (isAdmin()) startLog();
 }
 
 $("#logout").addEventListener("click", async () => {
@@ -170,7 +170,8 @@ $("#logout").addEventListener("click", async () => {
 // ---------------------------------------------------------------------------
 
 function switchTab(name) {
-  if (!$(`#tab-${name}`)) name = "overview";
+  const btn = $(`.menu button[data-tab="${name}"]`);
+  if (!$(`#tab-${name}`) || (btn && btn.hidden)) name = "overview";
   $$(".menu button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
   $$(".tab").forEach((t) => { t.hidden = t.id !== `tab-${name}`; });
   history.replaceState(null, "", `#${name}`);
@@ -223,6 +224,11 @@ async function refreshStatus() {
       isAdmin() ? { label: "Neustart abbrechen", run: cancelShutdown } : null);
   } else if (st.settings_pending) {
     setBanner("Geänderte Einstellungen sind gespeichert, aber noch nicht übernommen (Einstellungen › Übernehmen).");
+  } else if (st.fraud_alert) {
+    setBanner(`Missbrauchsverdacht: ${numCH(st.fraud_alert.count)} Anrufe ins Ausland in der letzten Stunde (Warngrenze ${numCH(st.fraud_alert.limit)}). Verlauf prüfen und betroffene Konten sperren.`, true,
+      isAdmin() ? { label: "Verlauf öffnen", run: () => switchTab("history") } : null);
+  } else if (st.tls_verify_off) {
+    setBanner("Die TLS-Prüfung zu Teams ist ausgeschaltet (TLS_VERIFY_POLICY=none). Nur zur Fehlersuche verwenden.", true);
   } else if (typeof entraDays === "number" && entraDays <= 30) {
     setBanner(`Das Zertifikat der App bei Entra ID läuft in ${entraDays} Tagen ab. Siehe README «Zertifikat erneuern».`, entraDays <= 14);
   } else {

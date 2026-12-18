@@ -14,7 +14,9 @@ SETTINGS_FILE="$SHARED_DIR/settings.env"
 # Diese Werte dürfen über die Weboberfläche überschrieben werden
 GUI_KEYS="PROVIDER_PROXY PROVIDER_USERNAME PROVIDER_PASSWORD PROVIDER_REALM PROVIDER_TRANSPORT
           PROVIDER_NUMBER_FORMAT PROVIDER_CALLER_ID_IN_FROM PROVIDER_ALLOWED_CIDRS
-          DEFAULT_COUNTRY_CODE BLOCK_PREMIUM MAX_SESSIONS LOG_LEVEL TLS_VERIFY_POLICY"
+          DEFAULT_COUNTRY_CODE BLOCK_PREMIUM MAX_SESSIONS LOG_LEVEL TLS_VERIFY_POLICY
+          ALLOWED_COUNTRY_CODES BLOCKED_PREFIXES MAX_CALLS_PER_USER MAX_OUTBOUND_CALLS MAX_CALL_MINUTES
+          FRAUD_ALERT_PER_HOUR"
 
 fail() { echo "FEHLER: $*" >&2; exit 1; }
 
@@ -124,6 +126,12 @@ render_config() {
   export LOG_LEVEL="${LOG_LEVEL:-info}"
   export MAX_SESSIONS="${MAX_SESSIONS:-50}"
   export BLOCK_PREMIUM="${BLOCK_PREMIUM:-true}"
+  # Schutz vor Missbrauch (Leerwert bewusst erlaubt: ALLOWED_COUNTRY_CODES= heisst «alle Länder»)
+  export ALLOWED_COUNTRY_CODES="${ALLOWED_COUNTRY_CODES-41,423,49,43,33,39}"
+  export BLOCKED_PREFIXES="${BLOCKED_PREFIXES-870,881,882,883,979,808}"
+  export MAX_CALLS_PER_USER="${MAX_CALLS_PER_USER:-2}"
+  export MAX_OUTBOUND_CALLS="${MAX_OUTBOUND_CALLS:-10}"
+  export MAX_CALL_MINUTES="${MAX_CALL_MINUTES:-240}"
 
   case "$PROVIDER_TRANSPORT" in udp|tcp|tls) ;; *) fail "PROVIDER_TRANSPORT muss udp, tcp oder tls sein" ;; esac
   case "$PROVIDER_NUMBER_FORMAT" in plus|digits|00|national) ;; *) fail "PROVIDER_NUMBER_FORMAT muss plus, digits, 00 oder national sein" ;; esac
@@ -153,6 +161,25 @@ render_config() {
   X_ESL_PASSWORD="$(xml_escape "$ESL_PASSWORD")"
   export X_SBC_FQDN X_PROVIDER_USERNAME X_PROVIDER_PASSWORD X_PROVIDER_REALM X_PROVIDER_PROXY X_ESL_PASSWORD
 
+  # Missbrauchsschutz: Listen in reguläre Ausdrücke für den Dialplan umwandeln
+  for n in "$MAX_CALLS_PER_USER" "$MAX_OUTBOUND_CALLS" "$MAX_CALL_MINUTES"; do
+    case "$n" in ''|*[!0-9]*) fail "MAX_CALLS_PER_USER, MAX_OUTBOUND_CALLS und MAX_CALL_MINUTES müssen Zahlen sein" ;; esac
+  done
+  digits_list() { # "41, 423" -> "41|423" in $dl_out; prüft die Einträge
+    dl_out=""
+    for d in $(printf '%s' "$1" | tr ',' ' '); do
+      case "$d" in 0*|*[!0-9]*) fail "$2: ungültiger Eintrag «$d»" ;; esac
+      dl_out="${dl_out:+$dl_out|}$d"
+    done
+  }
+  digits_list "$ALLOWED_COUNTRY_CODES" ALLOWED_COUNTRY_CODES; cc_list="$dl_out"
+  digits_list "$BLOCKED_PREFIXES" BLOCKED_PREFIXES; bp_list="$dl_out"
+  # (?!) passt nie – so bleibt die Regel wirkungslos, wenn die Liste leer ist
+  if [ -n "$cc_list" ]; then INTL_DENY_REGEX="^\\+(?!(?:$cc_list))"; else INTL_DENY_REGEX='(?!)'; fi
+  if [ -n "$bp_list" ]; then BLOCKED_PREFIX_REGEX="^\\+(?:$bp_list)"; else BLOCKED_PREFIX_REGEX='(?!)'; fi
+  MAX_CALL_SECONDS=$((MAX_CALL_MINUTES * 60))
+  export INTL_DENY_REGEX BLOCKED_PREFIX_REGEX MAX_CALL_SECONDS
+
   # Zulässige Provider-Netze als ACL-Knoten
   if [ -n "$PROVIDER_ALLOWED_CIDRS" ]; then
     PROVIDER_ACL_DEFAULT=deny
@@ -174,7 +201,8 @@ render_config() {
         ${RTP_START_PORT} ${RTP_END_PORT} ${X_PROVIDER_USERNAME} ${X_PROVIDER_PASSWORD} ${X_PROVIDER_REALM} ${X_PROVIDER_PROXY}
         ${PROVIDER_TRANSPORT} ${PROVIDER_CALLER_ID_IN_FROM} ${PROVIDER_NUMBER_FORMAT} ${DEFAULT_COUNTRY_CODE}
         ${TLS_VERIFY_POLICY} ${LOG_LEVEL} ${MAX_SESSIONS} ${X_ESL_PASSWORD} ${PROVIDER_ACL_DEFAULT}
-        ${PROVIDER_ACL_NODES} ${BLOCK_PREMIUM}'
+        ${PROVIDER_ACL_NODES} ${BLOCK_PREMIUM} ${INTL_DENY_REGEX} ${BLOCKED_PREFIX_REGEX}
+        ${MAX_CALLS_PER_USER} ${MAX_OUTBOUND_CALLS} ${MAX_CALL_SECONDS}'
 
   umask 027
   for tpl in "$TPL_DIR"/*.tpl; do

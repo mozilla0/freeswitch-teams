@@ -1,6 +1,6 @@
 [package]
 name = "sbc-gui"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 description = "Weboberfläche für den FreeSWITCH-Teams-SBC"
 license = "MIT"

@@ -35,6 +35,15 @@ pub struct AppState {
     /// Laufzeit von FreeSWITCH (Sekunden) beim Anfordern eines Neustarts «elegant».
     /// FreeSWITCH meldet einen vorgemerkten Neustart nicht selbst, darum merkt sich die GUI ihn.
     pub shutdown_requested: Mutex<Option<u64>>,
+    /// Abgemeldete Sitzungen (Hash des Cookies -> Ablaufzeit). Sitzungen sind signierte
+    /// Cookies ohne Server-Speicher; damit ein kopiertes Cookie nach dem Abmelden nicht
+    /// weiter gilt, wird es hier bis zu seinem Ablauf gesperrt.
+    pub revoked: Mutex<std::collections::HashMap<[u8; 32], i64>>,
+}
+
+fn token_hash(token: &str) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(token.as_bytes()).into()
 }
 
 pub type Shared = Arc<AppState>;
@@ -120,13 +129,24 @@ fn session_cookie(cfg: &Config, user: &auth::SessionUser) -> HeaderValue {
     )
 }
 
-/// Angemeldeter Benutzer aus dem Sitzungs-Cookie (Signatur, Höchstdauer, Leerlauf geprüft).
-fn session_user(state: &AppState, headers: &axum::http::HeaderMap) -> Option<auth::SessionUser> {
-    let user = headers
+fn session_token(state: &AppState, headers: &axum::http::HeaderMap) -> Option<String> {
+    headers
         .get(header::COOKIE)
         .and_then(|v| v.to_str().ok())
         .and_then(|c| auth::cookie_value(c, auth::session_cookie_name(state.cfg.cookie_secure)))
-        .and_then(|t| auth::verify_token(&state.cfg.session_secret, &t))
+}
+
+/// Angemeldeter Benutzer aus dem Sitzungs-Cookie (Signatur, Höchstdauer, Leerlauf,
+/// Abmeldung geprüft).
+async fn session_user(
+    state: &AppState,
+    headers: &axum::http::HeaderMap,
+) -> Option<auth::SessionUser> {
+    let token = session_token(state, headers)?;
+    if state.revoked.lock().await.contains_key(&token_hash(&token)) {
+        return None;
+    }
+    let user = auth::verify_token(&state.cfg.session_secret, &token)
         .and_then(|s| auth::SessionUser::decode(&s))?;
     (user.remaining(now()) > 0).then_some(user)
 }
@@ -144,7 +164,7 @@ pub async fn require_auth(State(state): State<Shared>, mut req: Request, next: N
     {
         return ApiError(StatusCode::FORBIDDEN, "Ungültige Anfrage".into()).into_response();
     }
-    let Some(mut user) = session_user(&state, req.headers()) else {
+    let Some(mut user) = session_user(&state, req.headers()).await else {
         return ApiError(StatusCode::UNAUTHORIZED, "Nicht angemeldet".into()).into_response();
     };
     // Automatische Abfragen (Status alle paar Sekunden) zählen nicht als Aktivität
@@ -313,8 +333,15 @@ pub async fn auth_logout(State(state): State<Shared>, headers: axum::http::Heade
     {
         return ApiError(StatusCode::FORBIDDEN, "Ungültige Anfrage".into()).into_response();
     }
-    if let Some(u) = session_user(&state, &headers) {
+    if let Some(u) = session_user(&state, &headers).await {
         tracing::info!("Abmeldung: {}", u.upn);
+        if let Some(token) = session_token(&state, &headers) {
+            let t = now();
+            let mut revoked = state.revoked.lock().await;
+            // Abgelaufene Einträge entfernen, dann das aktuelle Cookie sperren
+            revoked.retain(|_, until| *until > t);
+            revoked.insert(token_hash(&token), t + auth::SESSION_MAX_SECS);
+        }
     }
     let mut res = Json(json!({ "logout_url": state.entra.logout_url() })).into_response();
     res.headers_mut().insert(
@@ -544,6 +571,12 @@ pub async fn status(
         "cert": cert_info(cfg),
         "settings_pending": settings_pending(cfg, uptime_sec),
         "sbc_fqdn": cfg.sbc_fqdn,
+        // Hinweise zur Sicherheit für die Übersicht
+        "tls_verify_off": settings::effective(&cfg.settings_file)
+            .get("TLS_VERIFY_POLICY")
+            .map(|(v, _)| v == "none")
+            .unwrap_or(false),
+        "fraud_alert": state.cdr.fraud_alert(&cfg.settings_file).await,
         // Zertifikat der App bei Entra ID: nur für Admins
         "entra_cert": (user.role == Role::Admin).then(|| json!({
             "subject": state.entra.cert.subject,
@@ -562,7 +595,24 @@ fn s(v: &Value, key: &str) -> String {
     v.get(key).and_then(Value::as_str).unwrap_or("").to_string()
 }
 
-pub async fn calls(State(state): State<Shared>) -> ApiResult<Json<Value>> {
+/// Rufnummer für Leser kürzen: +41791234567 -> +41 79 *** ** 67
+fn mask_number(n: &str) -> String {
+    let digits: Vec<char> = n.chars().collect();
+    if digits.len() <= 6 {
+        return n.to_string();
+    }
+    let keep_start = digits.len().min(5);
+    let start: String = digits[..keep_start].iter().collect();
+    let end: String = digits[digits.len() - 2..].iter().collect();
+    format!("{start}…{end}")
+}
+
+pub async fn calls(
+    State(state): State<Shared>,
+    Extension(user): Extension<auth::SessionUser>,
+) -> ApiResult<Json<Value>> {
+    let admin = user.role == Role::Admin;
+    let num = |v: String| if admin { v } else { mask_number(&v) };
     let cfg = &state.cfg;
     let raw = esl::api(
         &cfg.esl_addr,
@@ -585,8 +635,8 @@ pub async fn calls(State(state): State<Shared>) -> ApiResult<Json<Value>> {
                 "direction": s(r, "direction"),
                 "a_channel": s(r, "name"),
                 "b_channel": s(r, "b_name"),
-                "cid_num": s(r, "cid_num"),
-                "dest": s(r, "dest"),
+                "cid_num": num(s(r, "cid_num")),
+                "dest": num(s(r, "dest")),
                 "callstate": s(r, "callstate"),
                 "a_codec": s(r, "read_codec"),
                 "b_codec": s(r, "b_read_codec"),
@@ -666,15 +716,7 @@ pub async fn history(
     Extension(user): Extension<auth::SessionUser>,
     Query(q): Query<HistoryQuery>,
 ) -> ApiResult<Json<Value>> {
-    if user.role != Role::Admin {
-        return Err(ApiError(
-            StatusCode::FORBIDDEN,
-            format!(
-                "Der Anrufverlauf ist nur mit der Rolle {} sichtbar",
-                crate::oidc::ROLE_ADMIN
-            ),
-        ));
-    }
+    require_admin_view(&user)?;
     let store = &state.cdr;
     if !store.enabled() {
         return Ok(Json(
@@ -694,14 +736,32 @@ pub struct LogQuery {
     limit: Option<usize>,
 }
 
-pub async fn logs(State(state): State<Shared>, Query(q): Query<LogQuery>) -> Json<Value> {
+/// Das Log enthält Rufnummern und SIP-Details, darum nur für Admins.
+fn require_admin_view(user: &auth::SessionUser) -> ApiResult<()> {
+    if user.role != Role::Admin {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            format!("Nur mit der Rolle {} sichtbar", crate::oidc::ROLE_ADMIN),
+        ));
+    }
+    Ok(())
+}
+
+pub async fn logs(
+    State(state): State<Shared>,
+    Extension(user): Extension<auth::SessionUser>,
+    Query(q): Query<LogQuery>,
+) -> ApiResult<Json<Value>> {
+    require_admin_view(&user)?;
     let lines = state.logs.recent(q.limit.unwrap_or(500).min(1000)).await;
-    Json(json!({ "lines": lines }))
+    Ok(Json(json!({ "lines": lines })))
 }
 
 pub async fn logs_stream(
     State(state): State<Shared>,
-) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    Extension(user): Extension<auth::SessionUser>,
+) -> ApiResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
+    require_admin_view(&user)?;
     let rx = state.logs.tx.subscribe();
     let stream = BroadcastStream::new(rx).filter_map(|item| async move {
         match item {
@@ -710,7 +770,7 @@ pub async fn logs_stream(
             Err(_) => Some(Ok(Event::default().event("gap").data("…"))),
         }
     });
-    Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15))))
 }
 
 // ---------------------------------------------------------------------------
@@ -840,6 +900,13 @@ pub async fn apply(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn masks_numbers_for_readers() {
+        assert_eq!(super::mask_number("+41791234567"), "+4179…67");
+        assert_eq!(super::mask_number("112"), "112");
+    }
+
     use super::*;
 
     #[test]

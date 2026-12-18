@@ -114,6 +114,63 @@
       </condition>
     </extension>
 
+    <!--
+      Schutz vor Missbrauch (Werte in der Weboberfläche bzw. .env):
+      Zielnummer zuerst einheitlich als E.164 bestimmen (Teams liefert normalerweise +...).
+    -->
+    <extension name="e164-plus" continue="true">
+      <condition field="destination_number" expression="^(\+[1-9]\d{6,14})$">
+        <action application="set" data="e164_dest=$1" inline="true"/>
+      </condition>
+    </extension>
+    <extension name="e164-00" continue="true">
+      <condition field="destination_number" expression="^00([1-9]\d{6,14})$">
+        <action application="set" data="e164_dest=+$1" inline="true"/>
+      </condition>
+    </extension>
+    <extension name="e164-national" continue="true">
+      <condition field="destination_number" expression="^0([1-9]\d{6,14})$">
+        <action application="set" data="e164_dest=+$${default_country_code}$1" inline="true"/>
+      </condition>
+    </extension>
+    <!-- Gesperrte Vorwahlen (BLOCKED_PREFIXES), z. B. Satellitennetze -->
+    <extension name="block-prefix">
+      <condition field="${e164_dest}" expression="$${blocked_prefix_regex}">
+        <action application="log" data="WARNING Missbrauchsschutz: gesperrte Vorwahl ${e164_dest} von ${caller_id_number}"/>
+        <action application="respond" data="403"/>
+      </condition>
+    </extension>
+    <!-- Nur erlaubte Länder (ALLOWED_COUNTRY_CODES) -->
+    <extension name="block-country">
+      <condition field="${e164_dest}" expression="$${intl_deny_regex}">
+        <action application="log" data="WARNING Missbrauchsschutz: Land nicht erlaubt ${e164_dest} von ${caller_id_number}"/>
+        <action application="respond" data="403"/>
+      </condition>
+    </extension>
+    <!--
+      Gleichzeitige Gespräche begrenzen: gesamt und pro Absender (0 = aus).
+      Kurznummern (Notruf 112/117/118/144 …) haben keine E.164-Nummer und sind ausgenommen.
+    -->
+    <extension name="limit-total" continue="true">
+      <condition field="${e164_dest}" expression="^\+"/>
+      <condition field="${max_outbound_calls}" expression="^[1-9]\d*$">
+        <action application="limit" data="hash sbc_outbound total $${max_outbound_calls} !USER_BUSY"/>
+      </condition>
+    </extension>
+    <extension name="limit-user" continue="true">
+      <condition field="${e164_dest}" expression="^\+"/>
+      <condition field="${max_calls_per_user}" expression="^[1-9]\d*$">
+        <action application="limit" data="hash sbc_user ${caller_id_number} $${max_calls_per_user} !USER_BUSY"/>
+      </condition>
+    </extension>
+    <!-- Höchstdauer (0 = aus) -->
+    <extension name="max-duration" continue="true">
+      <condition field="${e164_dest}" expression="^\+"/>
+      <condition field="${max_call_seconds}" expression="^[1-9]\d*$">
+        <action application="sched_hangup" data="+$${max_call_seconds} ALLOTTED_TIMEOUT"/>
+      </condition>
+    </extension>
+
     <!-- Kurznummern (Notruf 112/117/118/144, 1xx-Dienste) unverändert weitergeben -->
     <extension name="dest-short" continue="true">
       <condition field="destination_number" expression="^(1\d{2,5})$">
@@ -222,7 +279,8 @@
   -->
   <context name="refer">
     <extension name="refer-to-teams">
-      <condition field="${sip_refer_to}" expression="^&lt;?(sips?:[^&gt;]+)&gt;?">
+      <!-- Nur Ziele bei Microsoft (*.pstnhub.microsoft.com) – kein offenes Relais -->
+      <condition field="${sip_refer_to}" expression="^&lt;?(sips?:[^@&gt;]+@[A-Za-z0-9.-]+\.pstnhub\.microsoft\.com(?:[:;?][^&gt;]*)?)&gt;?$">
         <action application="set" data="refer_uri=$1"/>
         <action application="unset" data="sip_refer_to"/>
         <action application="unset" data="sip_h_X-FS-Refer-Params"/>

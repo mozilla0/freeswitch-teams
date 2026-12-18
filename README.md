@@ -90,6 +90,11 @@ Selbst bauen statt Images von ghcr.io: `docker compose build` (FreeSWITCH wird a
 | `MAX_SESSIONS` | `50` | Höchstzahl Sitzungen; ein Gespräch belegt zwei (Provider- und Teams-Seite), 50 = 25 gleichzeitige Gespräche |
 | `DEFAULT_COUNTRY_CODE` | `41` | Für die Umwandlung von `0…` nach `+41…` |
 | `BLOCK_PREMIUM` | `true` | 0900/0901/0906 sperren |
+| `ALLOWED_COUNTRY_CODES` | `41,423,49,43,33,39` | Erlaubte Länder für Anrufe aus Teams (leer = alle) |
+| `BLOCKED_PREFIXES` | `870,881,882,883,979,808` | Immer gesperrte internationale Vorwahlen |
+| `MAX_CALLS_PER_USER` / `MAX_OUTBOUND_CALLS` | `2` / `10` | Gleichzeitige Gespräche nach aussen pro Absender / gesamt (0 = unbegrenzt) |
+| `MAX_CALL_MINUTES` | `240` | Höchstdauer eines Gesprächs nach aussen (0 = unbegrenzt) |
+| `FRAUD_ALERT_PER_HOUR` | `20` | Warnung ab so vielen Auslandsanrufen pro Stunde (0 = aus) |
 | `TLS_VERIFY_POLICY` | `out` | Zertifikat von Microsoft prüfen (`none` nur zur Fehlersuche) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `notice`, `warning`, `err` |
 | `TLS_HOST_DIR` | `/etc/letsencrypt` | Verzeichnis, das in den Container gemountet wird |
@@ -109,7 +114,7 @@ Selbst bauen statt Images von ghcr.io: `docker compose build` (FreeSWITCH wird a
 | `ENTRA_CERT_FILE` | `/run/secrets/entra_cert` | Zertifikat + privater Schlüssel (Docker-Secret aus `secrets/entra.pem`) |
 | `GUI_SESSION_SECRET` | leer | Schlüssel für Sitzungs-Cookies (min. 32 Zeichen). Leer = zufällig pro Start |
 | `GUI_LOG_LEVEL` | `info` | Detailgrad in der Log-Ansicht |
-| `IMAGE_TAG` | `latest` | Tag der Images auf ghcr.io |
+| `IMAGE_TAG` | `latest` | Tag der Images auf ghcr.io. Im Betrieb eine feste Version setzen (z. B. `0.6.0`) |
 
 Die Konfiguration unter `conf/` ist in den Container gemountet. Nach Änderungen reicht `docker compose restart freeswitch`.
 
@@ -126,7 +131,7 @@ Die Weboberfläche ist ein eigener Container (`gui`), geschrieben in Rust (axum)
 | Übersicht | Version, Laufzeit, aktive Gespräche, Zertifikate mit Restlaufzeit, Gateways (erreichbar, registriert, Ping, Anrufzähler), SIP-Profile, Aktionen |
 | Gespräche | Aktive Gespräche mit Richtung, Nummern, Dauer, Codec und Verschlüsselung je Seite; Gespräch beenden |
 | Verlauf | Metadaten beendeter Gespräche (nur Admins), Filter nach Zeitraum und Nummer |
-| Log | FreeSWITCH-Log live, mit Filter, Anhalten und Mitlaufen |
+| Log | FreeSWITCH-Log live, mit Filter, Anhalten und Mitlaufen (nur Admins) |
 | Einstellungen | Provider-Zugang, Rufnummernformat, erlaubte Netze, Ländervorwahl, Mehrwertnummern-Sperre, Loglevel, TLS-Prüfung – jeweils mit Erklärung hinter dem Info-Symbol |
 | Version | Build-Angaben und Changelog |
 
@@ -143,10 +148,10 @@ Die Weboberfläche speichert zu jedem beendeten Gespräch die Metadaten: Beginn,
 - Anmeldung **nur über Microsoft Entra ID** (OpenID Connect, Authorization Code mit PKCE, Nonce und State). Kein Passwort-Login.
 - **MFA ist Pflicht** und lässt sich nicht abschalten. Geprüft wird der Claim `amr` im Zugriffstoken des eigenen API-Scopes `api://<client-id>/access` (akzeptiert: `mfa`, Windows Hello for Business, FIDO2/Passkey).
 - Die App meldet sich bei Entra ID **nur mit Zertifikat** an (private_key_jwt, RFC 7523). Ein Client-Secret wird beim Start abgewiesen.
-- **Rollen:** `SBC.Reader` sieht Status, Gespräche, Log und Einstellungen. `SBC.Admin` darf zusätzlich Einstellungen ändern, Aktionen ausführen und Gespräche beenden. Ohne Rolle keine Anmeldung.
+- **Rollen:** `SBC.Reader` sieht Status, laufende Gespräche (Rufnummern gekürzt) und Einstellungen. `SBC.Admin` sieht zusätzlich Log und Verlauf mit vollen Nummern und darf Einstellungen ändern, Aktionen ausführen und Gespräche beenden. Ohne Rolle keine Anmeldung.
 - Änderungen nur mit einer Anmeldung, die höchstens **30 Minuten** alt ist; sonst fordert die Oberfläche eine erneute Anmeldung an.
 - Sitzung als `__Host-`-Cookie (HttpOnly, Secure, SameSite=Lax, signiert), höchstens **8 Stunden**, endet nach **60 Minuten** Inaktivität.
-- Abmelden löscht die Sitzung und meldet auch bei Entra ID ab.
+- Abmelden löscht die Sitzung, sperrt das Cookie serverseitig bis zu seinem Ablauf (ein kopiertes Cookie gilt danach nicht mehr) und meldet auch bei Entra ID ab.
 - Strenge Content-Security-Policy ohne Inline-Skripte und externe Quellen, Schrift lokal eingebunden.
 
 ### App-Registrierung
@@ -289,6 +294,28 @@ ufw allow 40000:40999/udp
 ```
 
 Hat der Anbieter eine eigene Cloud-Firewall (z. B. im Kundenportal der VPS), müssen dort dieselben Ports offen sein. Port 5060 bleibt geschlossen, so laufen die meisten SIP-Scanner ins Leere. Auf Routern davor SIP-ALG ausschalten.
+
+## Schutz vor Missbrauch
+
+Der teuerste Fall ist ein gekapertes Teams-Konto, das ins Ausland telefoniert. Der SBC begrenzt den Schaden in mehreren Stufen (Werte in der Weboberfläche unter *Einstellungen › Schutz vor Missbrauch*):
+
+| Schutz | Wirkung |
+|---|---|
+| Netz | Teams nur über TLS aus den Microsoft-Netzen, Provider nur aus `PROVIDER_ALLOWED_CIDRS`, Port 5060 geschlossen, Event Socket nur lokal |
+| Kein Relais | Anrufe vom Provider gehen nur zu Teams; Weiterleitungen (REFER) nur an `*.pstnhub.microsoft.com`; keine Registrierungen am SBC |
+| Länder | Nur Ziele in `ALLOWED_COUNTRY_CODES`, alles andere wird mit 403 abgelehnt |
+| Vorwahlen | `BLOCKED_PREFIXES` (Satellit, Sonderdienste) und Mehrwertnummern immer gesperrt |
+| Gleichzeitige Gespräche | Pro Absender `MAX_CALLS_PER_USER`, insgesamt `MAX_OUTBOUND_CALLS` – weitere Anrufe erhalten «besetzt» |
+| Dauer | Gespräche nach aussen enden nach `MAX_CALL_MINUTES` |
+| Warnung | Mehr als `FRAUD_ALERT_PER_HOUR` Auslandsanrufe pro Stunde: roter Hinweis in der Übersicht und Eintrag im Log |
+
+Notrufe und Kurznummern (112, 117, 118, 144 …) sind von Begrenzungen und Höchstdauer ausgenommen.
+
+Ergänzend empfohlen:
+
+- **Teams:** zwei Voice Routes, eine für die Schweiz (`^\+41`) in der PSTN-Usage aller Benutzer, eine fürs Ausland nur für Benutzer, die sie brauchen
+- **Entra ID:** MFA per Conditional Access für alle Konten mit Teams Phone
+- **Provider:** Kostenlimit und Sperre teurer Ziele im Kundenportal, falls angeboten
 
 ## Teams einrichten
 
@@ -472,4 +499,4 @@ CHANGELOG.md                Änderungen; oberste Version = App-Version
 
 ## Lizenz
 
-FreeSWITCH steht unter der MPL 1.1, die Schrift Sora unter der SIL Open Font License 1.1 (`gui/web/fonts/OFL.txt`). Die Konfiguration, Skripte und die Weboberfläche in diesem Repo dürfen frei verwendet und angepasst werden.
+FreeSWITCH steht unter der MPL 1.1, die Schrift Sora unter der SIL Open Font License 1.1 (`gui/web/fonts/OFL.txt`). Konfiguration, Skripte und Weboberfläche in diesem Repo stehen unter der MIT-Lizenz (`LICENSE`).

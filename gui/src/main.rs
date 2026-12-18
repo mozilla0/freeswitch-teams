@@ -141,6 +141,7 @@ async fn main() {
         cdr,
         entra,
         shutdown_requested: Mutex::new(None),
+        revoked: Mutex::new(std::collections::HashMap::new()),
     });
 
     let api_routes = Router::new()

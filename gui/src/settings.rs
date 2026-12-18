@@ -40,6 +40,12 @@ pub const FIELDS: &[Field] = &[
     Field { key: "PROVIDER_CALLER_ID_IN_FROM", label: "Absender im From-Header", help: "true = die eigene Nummer steht im From-Header (übliche Variante). false = sie steht nur im P-Asserted-Identity, der From-Header enthält dann den Benutzernamen des Trunks. Nur ändern, wenn der Provider die Absendernummer ablehnt.", kind: Kind::Select, options: &["true", "false"], default: "true", group: "Rufnummern" },
     Field { key: "DEFAULT_COUNTRY_CODE", label: "Ländervorwahl", help: "Ländervorwahl ohne +, z. B. 41 für die Schweiz. Damit werden nationale Nummern (0…) ins internationale Format (+41…) umgewandelt, das Teams braucht.", kind: Kind::Number, options: &[], default: "41", group: "Rufnummern" },
     Field { key: "BLOCK_PREMIUM", label: "Mehrwertnummern sperren", help: "true = ausgehende Anrufe auf kostenpflichtige Mehrwertnummern (0900, 0901, 0906) werden gesperrt. Schützt vor hohen Kosten bei Missbrauch eines Teams-Kontos.", kind: Kind::Select, options: &["true", "false"], default: "true", group: "Rufnummern" },
+    Field { key: "ALLOWED_COUNTRY_CODES", label: "Erlaubte Länder", help: "Ländervorwahlen ohne +, kommagetrennt (z. B. 41,423,49,43,33,39). Anrufe aus Teams in andere Länder werden abgelehnt. Leer = alle Länder erlaubt (nicht empfohlen). Schützt vor teuren Auslandsanrufen über ein gekapertes Teams-Konto.", kind: Kind::Text, options: &[], default: "41,423,49,43,33,39", group: "Schutz vor Missbrauch" },
+    Field { key: "BLOCKED_PREFIXES", label: "Gesperrte Vorwahlen", help: "Internationale Vorwahlen ohne +, die immer gesperrt sind – auch wenn das Land erlaubt ist. Standard: Satelliten- und Sonderdienste (870, 881, 882, 883, 979, 808), beliebte Ziele für Gebührenbetrug. Längere Vorwahlen sperren gezielt einzelne Bereiche (z. B. 4190 für Mehrwertnummern).", kind: Kind::Text, options: &[], default: "870,881,882,883,979,808", group: "Schutz vor Missbrauch" },
+    Field { key: "MAX_CALLS_PER_USER", label: "Gespräche pro Benutzer", help: "Höchstzahl gleichzeitiger Gespräche nach aussen pro Absendernummer. Ein normaler Benutzer braucht selten mehr als 2; viele parallele Anrufe deuten auf Missbrauch hin. 0 = unbegrenzt.", kind: Kind::Number, options: &[], default: "2", group: "Schutz vor Missbrauch" },
+    Field { key: "MAX_OUTBOUND_CALLS", label: "Gespräche nach aussen gesamt", help: "Höchstzahl gleichzeitiger Gespräche von Teams zum Provider, über alle Benutzer. Begrenzt den möglichen Schaden bei Missbrauch. 0 = unbegrenzt (dann gilt nur «Max. Sitzungen»).", kind: Kind::Number, options: &[], default: "10", group: "Schutz vor Missbrauch" },
+    Field { key: "MAX_CALL_MINUTES", label: "Höchstdauer (Minuten)", help: "Gespräche von Teams nach aussen werden nach dieser Dauer beendet. Schützt vor stundenlangen Verbindungen zu teuren Zielen. 0 = unbegrenzt.", kind: Kind::Number, options: &[], default: "240", group: "Schutz vor Missbrauch" },
+    Field { key: "FRAUD_ALERT_PER_HOUR", label: "Warnung ab Auslandsanrufen pro Stunde", help: "Werden innerhalb einer Stunde mehr Anrufe ins Ausland gezählt, zeigt die Übersicht eine Warnung und das Log einen Eintrag. Wirkt sofort, ohne Neustart. 0 = keine Warnung.", kind: Kind::Number, options: &[], default: "20", group: "Schutz vor Missbrauch" },
     Field { key: "MAX_SESSIONS", label: "Max. Sitzungen", help: "Höchstzahl gleichzeitiger Sitzungen in FreeSWITCH. Ein Gespräch über den SBC belegt zwei Sitzungen (Provider- und Teams-Seite): 50 Sitzungen = 25 gleichzeitige Gespräche. Schützt den Server vor Überlastung.", kind: Kind::Number, options: &[], default: "50", group: "System" },
     Field { key: "LOG_LEVEL", label: "Loglevel", help: "Wie ausführlich FreeSWITCH protokolliert: debug = sehr ausführlich (nur zur Fehlersuche), info = Normalbetrieb, notice/warning/err = nur Wichtiges bzw. Fehler.", kind: Kind::Select, options: &["debug", "info", "notice", "warning", "err"], default: "info", group: "System" },
     Field { key: "TLS_VERIFY_POLICY", label: "TLS-Prüfung Teams", help: "Prüfung der Zertifikate auf der Teams-Seite. out = der SBC prüft das Zertifikat von Microsoft (empfohlen). none schaltet die Prüfung ab und ist nur zur Fehlersuche gedacht.", kind: Kind::Select, options: &["out", "none", "in", "all"], default: "out", group: "System" },
@@ -76,6 +82,12 @@ pub fn validate(key: &str, value: &str) -> Result<(), String> {
             if key == "DEFAULT_COUNTRY_CODE" && !(1..=999).contains(&n) {
                 return Err(format!("{}: 1 bis 3 Ziffern", f.label));
             }
+            if key == "MAX_CALL_MINUTES" && n > 1440 {
+                return Err(format!("{}: höchstens 1440 (24 Stunden)", f.label));
+            }
+            if (key == "MAX_CALLS_PER_USER" || key == "MAX_OUTBOUND_CALLS") && n > 10000 {
+                return Err(format!("{}: höchstens 10000", f.label));
+            }
         }
         _ => {}
     }
@@ -100,6 +112,28 @@ pub fn validate(key: &str, value: &str) -> Result<(), String> {
                 .all(|c| c.is_ascii_alphanumeric() || ".-:".contains(c))
             {
                 return Err("Realm: nur Hostname-Zeichen".into());
+            }
+        }
+        "ALLOWED_COUNTRY_CODES" => {
+            for cc in value.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                if cc.is_empty()
+                    || cc.len() > 3
+                    || !cc.chars().all(|c| c.is_ascii_digit())
+                    || cc.starts_with('0')
+                {
+                    return Err(format!(
+                        "Erlaubte Länder: «{cc}» ist keine Ländervorwahl (1–3 Ziffern, ohne +)"
+                    ));
+                }
+            }
+        }
+        "BLOCKED_PREFIXES" => {
+            for p in value.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                if p.len() > 8 || !p.chars().all(|c| c.is_ascii_digit()) || p.starts_with('0') {
+                    return Err(format!(
+                        "Gesperrte Vorwahlen: «{p}» ist ungültig (1–8 Ziffern, ohne +)"
+                    ));
+                }
             }
         }
         "PROVIDER_ALLOWED_CIDRS" => {
@@ -206,6 +240,13 @@ mod tests {
         assert!(validate("MAX_SESSIONS", "1").is_err());
         assert!(validate("PROVIDER_PASSWORD", "a\nb").is_err());
         assert!(validate("UNBEKANNT", "x").is_err());
+        assert!(validate("ALLOWED_COUNTRY_CODES", "41, 423,49").is_ok());
+        assert!(validate("ALLOWED_COUNTRY_CODES", "").is_ok());
+        assert!(validate("ALLOWED_COUNTRY_CODES", "+41").is_err());
+        assert!(validate("ALLOWED_COUNTRY_CODES", "0041").is_err());
+        assert!(validate("BLOCKED_PREFIXES", "881,4190").is_ok());
+        assert!(validate("BLOCKED_PREFIXES", "88a").is_err());
+        assert!(validate("MAX_CALL_MINUTES", "2000").is_err());
     }
 
     #[test]

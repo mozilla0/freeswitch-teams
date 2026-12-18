@@ -67,6 +67,27 @@ impl CdrStore {
         self.retention_days
     }
 
+    /// Warnung, wenn in der letzten Stunde mehr Anrufe ins Ausland gingen als
+    /// FRAUD_ALERT_PER_HOUR erlaubt. Liefert `null`, wenn alles normal ist.
+    pub async fn fraud_alert(&self, settings_file: &Path) -> Option<serde_json::Value> {
+        let eff = crate::settings::effective(settings_file);
+        let get = |k: &str| eff.get(k).map(|(v, _)| v.clone()).unwrap_or_default();
+        let limit: usize = get("FRAUD_ALERT_PER_HOUR").parse().unwrap_or(0);
+        if limit == 0 || !self.enabled() {
+            return None;
+        }
+        let home = format!("+{}", get("DEFAULT_COUNTRY_CODE"));
+        let now = Utc::now();
+        let count = self
+            .query(1, now)
+            .await
+            .iter()
+            .filter(|r| r.start >= now.timestamp() - 3600)
+            .filter(|r| is_foreign_outbound(r, &home))
+            .count();
+        (count > limit).then(|| serde_json::json!({ "count": count, "limit": limit }))
+    }
+
     pub fn spawn(self: &Arc<Self>, cfg: Config) {
         if !self.enabled() {
             tracing::info!("Anrufverlauf ist ausgeschaltet (CDR_RETENTION_DAYS=0)");
@@ -84,6 +105,21 @@ impl CdrStore {
                     tracing::warn!("Anrufverlauf aufräumen: {e}");
                 }
                 tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+            }
+        });
+        // Warnung bei auffällig vielen Auslandsanrufen (alle 5 Minuten prüfen)
+        let store = Arc::clone(self);
+        let settings_file = cfg.settings_file.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(a) = store.fraud_alert(&settings_file).await {
+                    tracing::warn!(
+                        "Missbrauchsverdacht: {} Anrufe ins Ausland in der letzten Stunde (Grenze {})",
+                        a["count"],
+                        a["limit"]
+                    );
+                }
+                tokio::time::sleep(Duration::from_secs(300)).await;
             }
         });
         // Ereignisse von FreeSWITCH
@@ -170,6 +206,16 @@ impl CdrStore {
         out.truncate(MAX_ROWS);
         out
     }
+}
+
+/// Anruf aus Teams an eine ausländische Nummer (E.164 ohne die eigene Ländervorwahl).
+fn is_foreign_outbound(r: &Record, home_prefix: &str) -> bool {
+    let to = if let Some(rest) = r.to.strip_prefix("00") {
+        format!("+{rest}")
+    } else {
+        r.to.clone()
+    };
+    r.direction == "teams-provider" && to.starts_with('+') && !to.starts_with(home_prefix)
 }
 
 fn day_of_file(name: &str) -> Option<NaiveDate> {
@@ -326,6 +372,31 @@ mod tests {
         assert_eq!(r.billsec, 51);
         assert_eq!(r.cause, "NORMAL_CLEARING");
         assert_eq!(r.codec, "PCMA");
+    }
+
+    #[test]
+    fn foreign_outbound() {
+        let mut r = Record {
+            start: 0,
+            answer: 0,
+            end: 0,
+            billsec: 0,
+            direction: "teams-provider".into(),
+            from: "+41445550161".into(),
+            to: "+4930123456".into(),
+            cause: String::new(),
+            sip_status: String::new(),
+            codec: String::new(),
+            call_id: String::new(),
+        };
+        assert!(is_foreign_outbound(&r, "+41"));
+        r.to = "0049301234".into();
+        assert!(is_foreign_outbound(&r, "+41"));
+        r.to = "+41791234567".into();
+        assert!(!is_foreign_outbound(&r, "+41"));
+        r.to = "+4930123456".into();
+        r.direction = "provider-teams".into();
+        assert!(!is_foreign_outbound(&r, "+41"));
     }
 
     #[tokio::test]
