@@ -181,6 +181,32 @@
             <label>Nummer
               <input id="history-filter" type="search" placeholder="z. B. +4179" autocomplete="off">
             </label>
+            <label>Richtung
+              <select id="history-direction" class="hf">
+                <option value="">Alle</option>
+                <option value="provider-teams">Provider → Teams</option>
+                <option value="teams-provider">Teams → Provider</option>
+                <option value="refer">Weiterleitung</option>
+              </select>
+            </label>
+            <label>Ergebnis
+              <select id="history-result" class="hf">
+                <option value="">Alle</option>
+                <option value="answered">Beantwortet</option>
+                <option value="missed">Nicht beantwortet</option>
+                <option value="busy">Besetzt</option>
+                <option value="failed">Fehlgeschlagen</option>
+              </select>
+            </label>
+            <label>Gegenseite
+              <select id="history-region" class="hf">
+                <option value="">Alle</option>
+                <option value="inland">Inland</option>
+                <option value="ausland">Ausland</option>
+              </select>
+            </label>
+            <label class="check"><input type="checkbox" id="history-recorded" class="hf"> nur aufgezeichnet</label>
+            <label class="check"><input type="checkbox" id="history-audio" class="hf"> nur mit Ton-Problem</label>
             <span id="history-count" class="sub"></span>
             <button type="button" id="history-export" class="btn secondary">Als CSV exportieren</button>
           </div>

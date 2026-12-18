@@ -163,7 +163,7 @@ Die Weboberfläche ist ein eigener Container (`gui`), geschrieben in Rust (axum)
 
 ### Anrufverlauf
 
-Die Weboberfläche speichert zu jedem beendeten Gespräch die Metadaten: Beginn, Ende, Dauer, Richtung, Nummern, Ergebnis (Hangup-Cause, SIP-Status), wer aufgelegt hat, Codec und SIP Call-ID, dazu pro Seite (Provider und Teams) IP-Adresse, Gegenstelle (User-Agent), Gateway, Codecs, Verschlüsselung, Paketzahlen, verlorene Pakete und Sprachqualität (MOS). Ein Klick auf ein Gespräch zeigt diese Details; «Als CSV exportieren» lädt die angezeigten Einträge herunter. Gesprächsinhalte werden im Verlauf nie gespeichert.
+Die Weboberfläche speichert zu jedem beendeten Gespräch die Metadaten: Beginn, Ende, Dauer, Richtung, Nummern, Ergebnis (Hangup-Cause, SIP-Status), wer aufgelegt hat, Codec und SIP Call-ID, dazu pro Seite (Provider und Teams) IP-Adresse, Gegenstelle (User-Agent), Gateway, Codecs, Verschlüsselung, Paketzahlen, verlorene Pakete und Sprachqualität (MOS). Ein Klick auf ein Gespräch zeigt diese Details. Filtern lässt sich nach Nummer, Richtung, Ergebnis, Inland/Ausland (Symbol bei der externen Nummer), aufgezeichneten Gesprächen und Gesprächen mit Ton-Problem; «Als CSV exportieren» lädt die gefilterten Einträge herunter. Gesprächsinhalte werden im Verlauf nie gespeichert.
 
 - Ablage: Docker-Volume `sbc-shared`, eine Datei pro Tag (`cdr/JJJJ-MM-TT.jsonl`, nur für den Container-Benutzer lesbar)
 - Aufbewahrung: `CDR_RETENTION_DAYS` in der `.env`, Standard und Höchstwert **30 Tage**, `0` schaltet den Verlauf aus. Ältere Tagesdateien löscht die Weboberfläche automatisch
@@ -360,6 +360,10 @@ Jede Antwort mit Status 2xx gilt als angenommen. Die meisten Aufzeichnungs- oder
 - **Eigene Datei**: direkt in der Weboberfläche hochladen (WAV, MP3, M4A/AAC, OGG oder FLAC, höchstens 10 MB und 30 Sekunden). Die Datei wird automatisch in WAV (Mono, 16 kHz) umgewandelt, Stille am Anfang und Ende gekürzt und die Lautstärke angeglichen. Bei zwei SBCs überträgt der Primärknoten sie auf den Sekundärknoten.
 
 Jede Variante lässt sich in den Einstellungen anhören. Die Wahl gilt nach «Übernehmen».
+
+**Aufzeichnung per Tastenkombination:** Unter «Aufzeichnung per Tastenkombination» eine Ziffer wählen (z. B. 8). Dann können Teams-Benutzer während eines Gesprächs im Wählfeld von Teams `*8` drücken: Beide Seiten hören die Ansage, danach wird bis zum Gesprächsende aufgezeichnet. Das gilt für alle Gespräche über den SBC, nicht nur für die «Aufzuzeichnenden Nummern». Ein zweites `*8` ändert nichts. Für ein späteres Stoppen gibt es keine Taste.
+
+**Anhören:** Im Anrufverlauf zeigen die Details eines aufgezeichneten Gesprächs einen Player, solange die Aufnahme noch auf dem SBC liegt (also bis zum Upload bzw. höchstens `RECORDING_LOCAL_DAYS`). Nur `SBC.Admin` kann Aufnahmen anhören; jeder Zugriff steht mit Benutzer und Gesprächs-UUID im Log.
 
 Die Übersicht zeigt Admins den Stand (Upload-Ziel, noch nicht übertragene Aufnahmen, letzter Fehler); im Verlauf sind aufgezeichnete Gespräche markiert. Teams-interne Gespräche und Gespräche anderer Nummern erfasst der SBC nicht. Für eine umfassende Aufzeichnung in Teams sind zertifizierte Compliance-Recording-Lösungen gedacht.
 

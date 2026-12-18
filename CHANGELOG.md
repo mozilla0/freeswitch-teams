@@ -2,7 +2,16 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
-## [0.12.1] – 2026-12-18
+## [0.13.0] – 2026-12-18
+
+### Neu
+
+- Aufzeichnung per Tastenkombination: Ist «Aufzeichnung per Tastenkombination» gesetzt (z. B. 8), startet ein Teams-Benutzer mit * und der Ziffer im Wählfeld die Aufzeichnung selbst. Beide Seiten hören zuerst die Ansage, danach wird bis zum Gesprächsende aufgezeichnet
+- Aufnahmen im Anrufverlauf anhören, solange sie noch auf dem SBC liegen (auch vom zweiten SBC). Jedes Anhören wird im Log vermerkt
+- Anrufverlauf: Filter nach Richtung, Ergebnis, Inland/Ausland, nur aufgezeichnete Gespräche und nur Gespräche mit Ton-Problem; der CSV-Export übernimmt die Filter
+- Anrufverlauf: Symbol bei der externen Nummer zeigt Inland (Schweizerkreuz) oder Ausland (Globus)
+
+ – 2026-12-18
 
 ### Behoben
 

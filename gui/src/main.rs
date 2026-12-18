@@ -191,6 +191,7 @@ async fn main() {
         .route("/sounds/{kind}/{variant}", get(api::sound_audio))
         .route("/actions/{name}", post(api::action))
         .route("/history", get(api::history))
+        .route("/recordings/{uuid}", get(api::recording_audio))
         .route("/logs", get(api::logs))
         .route("/logs/stream", get(api::logs_stream))
         .route(

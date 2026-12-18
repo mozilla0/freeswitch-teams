@@ -108,6 +108,39 @@ impl Uploader {
         out
     }
 
+    /// UUIDs der Aufnahmen, die noch auf diesem Knoten liegen
+    pub async fn local_uuids(&self) -> std::collections::HashSet<String> {
+        let mut out = std::collections::HashSet::new();
+        let Ok(mut rd) = fs::read_dir(&self.dir).await else {
+            return out;
+        };
+        while let Ok(Some(e)) = rd.next_entry().await {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.ends_with(".wav") {
+                let u = uuid_from_name(&name);
+                if !u.is_empty() {
+                    out.insert(u);
+                }
+            }
+        }
+        out
+    }
+
+    /// Pfad der Aufnahme zu einer Gesprächs-UUID, falls noch vorhanden
+    pub async fn find(&self, uuid: &str) -> Option<PathBuf> {
+        if uuid.is_empty() || !uuid.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+            return None;
+        }
+        let mut rd = fs::read_dir(&self.dir).await.ok()?;
+        while let Ok(Some(e)) = rd.next_entry().await {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.ends_with(".wav") && uuid_from_name(&name) == uuid {
+                return Some(e.path());
+            }
+        }
+        None
+    }
+
     pub async fn status(&self) -> Value {
         let pending = self.finished().await.len();
         let st = self.state.lock().await.clone();

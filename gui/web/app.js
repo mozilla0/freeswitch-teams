@@ -8,6 +8,8 @@ const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 // Anzeige für Ja/Nein-Werte; gespeichert wird weiterhin true/false
 const OPTION_LABELS = { true: "Ein", false: "Aus", maennlich: "Männliche Stimme", weiblich: "Weibliche Stimme", eigene: "Eigene Datei", arpeggio: "Melodie 1 (Arpeggio)", klavier: "Melodie 2 (E-Piano)" };
 function optionText(o) {
+  if (o === "") return "Aus";
+  if (/^\d$/.test(o)) return `*${o}`;
   return OPTION_LABELS[o] || o;
 }
 
@@ -477,6 +479,7 @@ async function loadHistory() {
     return;
   }
   historyRows = data.calls || [];
+  homeCountry = String(data.country_code || "41");
   $("#history-note").textContent = data.enabled
     ? `Gespeichert werden nur Metadaten (Zeit, Nummern, Dauer, Ergebnis), keine Inhalte. Einträge werden nach ${data.retention_days} Tagen gelöscht.`
     : "Der Anrufverlauf ist ausgeschaltet (CDR_RETENTION_DAYS=0).";
@@ -484,9 +487,77 @@ async function loadHistory() {
   renderHistory();
 }
 
-function renderHistory() {
+let homeCountry = "41";
+
+// Externe Nummer eines Gesprächs (die Gegenseite beim Provider)
+function externalNumber(c) {
+  return c.direction === "teams-provider" ? c.to : c.from;
+}
+
+// inland | ausland | "" (unbekannt, z. B. unterdrückt)
+function region(c) {
+  const n = (externalNumber(c) || "").replace(/\s/g, "");
+  if (!/\d/.test(n)) return "";
+  const intl = n.startsWith("+") ? n.slice(1) : n.startsWith("00") ? n.slice(2) : null;
+  if (intl === null) return "inland"; // national (0…) oder Kurznummer (112, 1818)
+  return intl.startsWith(homeCountry) ? "inland" : "ausland";
+}
+
+function resultKind(c) {
+  if (c.answer > 0) return "answered";
+  if (c.cause === "USER_BUSY") return "busy";
+  if (["NO_ANSWER", "NO_USER_RESPONSE", "ORIGINATOR_CANCEL"].includes(c.cause)) return "missed";
+  return "failed";
+}
+
+function filteredHistory() {
   const q = $("#history-filter").value.replace(/\s/g, "");
-  const rows = q ? historyRows.filter((c) => (c.from || "").includes(q) || (c.to || "").includes(q)) : historyRows;
+  const dir = $("#history-direction").value;
+  const res = $("#history-result").value;
+  const reg = $("#history-region").value;
+  const rec = $("#history-recorded").checked;
+  const aud = $("#history-audio").checked;
+  return historyRows.filter((c) => (!q || (c.from || "").includes(q) || (c.to || "").includes(q))
+    && (!dir || c.direction === dir)
+    && (!res || resultKind(c) === res)
+    && (!reg || region(c) === reg)
+    && (!rec || c.recorded)
+    && (!aud || c.audio));
+}
+
+// Kleines Symbol: Schweizerkreuz (bzw. Haus bei anderer Ländervorwahl) für Inland, Globus für Ausland
+const SVG_NS = "http://www.w3.org/2000/svg";
+function svgEl(tag, attrs) {
+  const n = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  return n;
+}
+function regionIcon(c) {
+  const r = region(c);
+  if (!r) return null;
+  const svg = svgEl("svg", { viewBox: "0 0 16 16", width: "16", height: "16", class: `region-icon ${r}`, "aria-hidden": "true" });
+  if (r === "inland" && homeCountry === "41") {
+    svg.append(svgEl("rect", { x: "0", y: "0", width: "16", height: "16", rx: "3", class: "ch-bg" }),
+      svgEl("path", { d: "M6.5 3h3v3.5H13v3H9.5V13h-3V9.5H3v-3h3.5z", class: "ch-cross" }));
+  } else if (r === "inland") {
+    svg.append(svgEl("path", { d: "M8 2 2 7.5V14h4.5v-4h3v4H14V7.5z", class: "globe" }));
+  } else {
+    svg.append(svgEl("circle", { cx: "8", cy: "8", r: "6.5", class: "globe" }),
+      svgEl("ellipse", { cx: "8", cy: "8", rx: "2.8", ry: "6.5", class: "globe" }),
+      svgEl("path", { d: "M1.5 8h13M2.6 4.6h10.8M2.6 11.4h10.8", class: "globe" }));
+  }
+  const wrap = el("span", { class: "region", title: r === "inland" ? "Inland" : "Ausland" }, svg);
+  return wrap;
+}
+
+function numberCell(c, key) {
+  const v = c[key] || "–";
+  const ext = (c.direction === "teams-provider" ? "to" : "from") === key;
+  return el("td", { class: "num" }, ext ? regionIcon(c) : null, v);
+}
+
+function renderHistory() {
+  const rows = filteredHistory();
   $("#history-empty").hidden = rows.length > 0;
   $$("#tab-history .node-col").forEach((n) => { n.hidden = clusterRole !== "primary"; });
   $("#history-count").textContent = rows.length ? `${numCH(rows.length)} Gespräche` : "";
@@ -505,8 +576,8 @@ function renderHistory() {
       clusterRole === "primary" ? el("td", { text: c.node || "–" }) : null,
       el("td", { text: `${dateCH(start)} ${timeCH(start)}` }),
       el("td", { text: DIRECTIONS[c.direction] || "–" }),
-      el("td", { text: c.from || "–" }),
-      el("td", { text: c.to || "–" }),
+      numberCell(c, "from"),
+      numberCell(c, "to"),
       el("td", { text: c.answer > 0 ? clock(c.billsec) : "–" }),
       el("td", {}, historyResult(c), c.recorded ? pill("aufgezeichnet", "neutral") : null,
         c.audio ? pill(c.audio, "bad") : null),
@@ -545,6 +616,19 @@ function legValue(leg, k) {
   }
 }
 
+// Aufnahme abspielen, solange sie noch auf dem SBC liegt (wird erst beim Klick geladen)
+function recordingCell(c) {
+  if (!c.recorded) return document.createTextNode("keine");
+  if (!c.recording_local) {
+    return document.createTextNode("aufgezeichnet, nicht mehr auf dem SBC (an das Aufzeichnungssystem übertragen oder gelöscht)");
+  }
+  const q = c.node ? `?node=${encodeURIComponent(c.node)}` : "";
+  const audio = el("audio", { controls: true, preload: "none", class: "announce-audio", src: `/api/recordings/${encodeURIComponent(c.uuid)}${q}` });
+  audio.addEventListener("click", (e) => e.stopPropagation());
+  return el("div", { class: "rec-cell" }, audio,
+    el("span", { class: "small sub", text: "Links Anrufer, rechts Angerufener (Stereo). Jedes Anhören wird im Log vermerkt." }));
+}
+
 function historyDetail(c) {
   // Spalten immer Provider | Teams, egal welche Seite angerufen hat
   const legs = [c.a, c.b].filter(Boolean);
@@ -559,7 +643,6 @@ function historyDetail(c) {
     ["Aufgelegt von", HANGUP_BY[c.hangup_by] || c.hangup_by || "–"],
     ["Ergebnis", [c.cause, c.sip_status && `SIP ${c.sip_status}`].filter(Boolean).join(" · ") || "–"],
     ["Ton", c.audio || (legs.length ? "keine Auffälligkeit" : "–")],
-    ["Aufgezeichnet", c.recorded ? "ja" : "nein"],
     ["UUID", c.uuid || "–"],
   ];
   const legRows = [
@@ -575,7 +658,8 @@ function historyDetail(c) {
     ["Verloren/verspätet", "rx_flaws"],
     ["Sprachqualität (MOS)", "mos"],
   ];
-  const kv = el("dl", { class: "detail-kv" }, ...general.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })]));
+  const kv = el("dl", { class: "detail-kv" }, ...general.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })]),
+    el("dt", { text: "Aufnahme" }), el("dd", {}, recordingCell(c)));
   const table = legs.length ? el("table", { class: "detail-legs" },
     el("thead", {}, el("tr", {}, el("th", { text: "" }), el("th", { text: "Provider-Seite" }), el("th", { text: "Teams-Seite" }))),
     el("tbody", {}, ...legRows.map(([label, k]) => el("tr", {},
@@ -586,18 +670,17 @@ function historyDetail(c) {
 
 // Verlauf als CSV (Excel-tauglich: Semikolon, UTF-8 mit BOM)
 function exportHistory() {
-  const q = $("#history-filter").value.replace(/\s/g, "");
-  const rows = q ? historyRows.filter((c) => (c.from || "").includes(q) || (c.to || "").includes(q)) : historyRows;
+  const rows = filteredHistory();
   const side = (c, s) => [c.a, c.b].filter(Boolean).find((l) => l.side === s) || {};
   const head = ["Knoten", "Beginn", "Angenommen", "Ende", "Dauer (s)", "Richtung", "Von", "Nach", "Ergebnis", "SIP-Status",
-    "Aufgelegt von", "Codec", "Ton", "Aufgezeichnet",
+    "Aufgelegt von", "Gegenseite", "Codec", "Ton", "Aufgezeichnet",
     "Provider IP", "Provider Gegenstelle", "Provider Pakete empfangen", "Provider verloren", "Provider MOS",
     "Teams IP", "Teams Gateway", "Teams Pakete empfangen", "Teams verloren", "Teams MOS", "Teams SRTP", "Call-ID", "UUID"];
   const iso = (t) => (t ? `${dateCH(new Date(t * 1000))} ${timeCH(new Date(t * 1000))}` : "");
   const lines = rows.map((c) => {
     const p = side(c, "provider"); const t = side(c, "teams");
     return [c.node, iso(c.start), iso(c.answer), iso(c.end), c.billsec, DIRECTIONS[c.direction] || c.direction, c.from, c.to,
-      c.cause, c.sip_status, HANGUP_BY[c.hangup_by] || c.hangup_by, c.codec, c.audio, c.recorded ? "ja" : "nein",
+      c.cause, c.sip_status, HANGUP_BY[c.hangup_by] || c.hangup_by, region(c) === "inland" ? "Inland" : region(c) === "ausland" ? "Ausland" : "", c.codec, c.audio, c.recorded ? "ja" : "nein",
       p.ip, p.user_agent, p.rx_packets, p.rx_flaws, p.mos, t.ip, t.gateway, t.rx_packets, t.rx_flaws, t.mos,
       t.srtp === undefined ? "" : (t.srtp ? "ja" : "nein"), c.call_id, c.uuid];
   });
@@ -618,6 +701,7 @@ function exportHistory() {
 
 $("#history-days").addEventListener("change", loadHistory);
 $("#history-filter").addEventListener("input", renderHistory);
+$$("#tab-history .hf").forEach((n) => n.addEventListener("change", renderHistory));
 $("#history-export").addEventListener("click", exportHistory);
 
 // ---------------------------------------------------------------------------

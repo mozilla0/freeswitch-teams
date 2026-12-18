@@ -866,6 +866,73 @@ pub struct HistoryQuery {
 }
 
 /// Anrufverlauf (Metadaten). Enthält Rufnummern, darum nur für Admins.
+/// Verlauf dieses Knotens; `recording_local` zeigt, ob die Aufnahme hier noch liegt
+async fn node_history(state: &AppState, days: u32) -> Vec<Value> {
+    let local_recs = state.recorder.local_uuids().await;
+    state
+        .cdr
+        .query(days, chrono::Utc::now())
+        .await
+        .into_iter()
+        .map(|r| {
+            let available = r.recorded && local_recs.contains(&r.uuid);
+            let mut v = json!(r);
+            v["recording_local"] = json!(available);
+            v
+        })
+        .collect()
+}
+
+/// Grösste Aufnahme, die vom anderen Knoten geholt wird (ca. 30 Minuten)
+const MAX_PEER_RECORDING: usize = 20 * 1024 * 1024;
+
+/// Aufnahme anhören (nur Admins, solange sie noch auf dem Knoten liegt)
+pub async fn recording_audio(
+    State(state): State<Shared>,
+    Extension(user): Extension<auth::SessionUser>,
+    Path(uuid): Path<String>,
+    Query(q): Query<NodeQuery>,
+) -> ApiResult<Response> {
+    require_admin_view(&user)?;
+    if !valid_uuid(&uuid) {
+        return Err(bad_request("Ungültige UUID"));
+    }
+    let peer = state
+        .cluster
+        .as_ref()
+        .filter(|c| c.is_primary() && q.node.as_deref().is_some_and(|n| n != c.name));
+    let data = if let Some(c) = peer {
+        use base64::Engine;
+        let v = c
+            .call("recording", &json!({ "uuid": uuid }))
+            .await
+            .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))?;
+        base64::engine::general_purpose::STANDARD
+            .decode(v["data"].as_str().unwrap_or(""))
+            .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e.to_string()))?
+    } else {
+        let path = state.recorder.find(&uuid).await.ok_or_else(|| {
+            ApiError(
+                StatusCode::NOT_FOUND,
+                "Aufnahme nicht mehr vorhanden (übertragen oder gelöscht)".into(),
+            )
+        })?;
+        tokio::fs::read(&path)
+            .await
+            .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    };
+    // Zugriff auf Aufnahmen protokollieren (Nachvollziehbarkeit)
+    tracing::info!("Aufnahme {uuid} angehört durch {}", user.upn);
+    Ok((
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static("audio/wav")),
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+        ],
+        data,
+    )
+        .into_response())
+}
+
 pub async fn history(
     State(state): State<Shared>,
     Extension(user): Extension<auth::SessionUser>,
@@ -880,16 +947,10 @@ pub async fn history(
     }
     let days = q.days.unwrap_or(7);
     let local = local_node_name(&state);
-    let mut rows: Vec<Value> = store
-        .query(days, chrono::Utc::now())
-        .await
-        .into_iter()
-        .map(|r| {
-            let mut v = json!(r);
-            v["node"] = json!(local);
-            v
-        })
-        .collect();
+    let mut rows = node_history(&state, days).await;
+    for r in &mut rows {
+        r["node"] = json!(local);
+    }
     let mut peer_error = None;
     if let Some(c) = state.cluster.as_ref().filter(|c| c.is_primary()) {
         match c.call("history", &json!({ "days": days })).await {
@@ -907,6 +968,10 @@ pub async fn history(
     Ok(Json(json!({
         "enabled": true,
         "retention_days": store.retention_days(),
+        "country_code": settings::effective(&state.cfg.settings_file)
+            .get("DEFAULT_COUNTRY_CODE")
+            .map(|(v, _)| v.clone())
+            .unwrap_or_else(|| "41".into()),
         "calls": rows,
         "peer_error": peer_error,
     })))
@@ -1395,8 +1460,22 @@ pub async fn cluster_endpoint(
             "calls" => Ok(json!({ "calls": node_calls(&state).await.map_err(|e| e.1)? })),
             "history" => {
                 let days = req["days"].as_u64().unwrap_or(7) as u32;
-                let rows = state.cdr.query(days, chrono::Utc::now()).await;
+                let rows = node_history(&state, days).await;
                 Ok(json!({ "calls": rows }))
+            }
+            "recording" => {
+                use base64::Engine;
+                let uuid = req["uuid"].as_str().unwrap_or("");
+                let path = state
+                    .recorder
+                    .find(uuid)
+                    .await
+                    .ok_or("Aufnahme nicht mehr vorhanden")?;
+                let data = tokio::fs::read(&path).await.map_err(|e| e.to_string())?;
+                if data.len() > MAX_PEER_RECORDING {
+                    return Err("Aufnahme zu gross für die Übertragung zwischen den Knoten".into());
+                }
+                Ok(json!({ "data": base64::engine::general_purpose::STANDARD.encode(data) }))
             }
             "hangup" => {
                 let uuid = req["uuid"].as_str().unwrap_or("");

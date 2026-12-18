@@ -111,6 +111,18 @@
       </condition>
     </extension>
 
+    <!--
+      Aufzeichnung per Tastenkombination (RECORDING_DTMF_KEY): Der Teams-Benutzer
+      (hier die B-Seite) drückt * und die Ziffer. Die Bindung liegt auf der
+      Teams-Seite, weil dort die Töne ankommen.
+    -->
+    <extension name="record-key" continue="true">
+      <condition field="${recording_dtmf_key}" expression="^(\d)$">
+        <action application="set" data="bridge_pre_execute_bleg_app=bind_meta_app"/>
+        <action application="set" data="bridge_pre_execute_bleg_data=$1 a s execute_extension::record-manual-b XML sbc-features"/>
+      </condition>
+    </extension>
+
     <!-- An Teams übergeben, bei Ausfall nächster Microsoft-Proxy -->
     <extension name="to-teams">
       <condition field="${teams_dest}" expression="^\+\d+$">
@@ -316,6 +328,13 @@
       </condition>
     </extension>
 
+    <!-- Aufzeichnung per Tastenkombination: hier ist Teams die A-Seite -->
+    <extension name="record-key" continue="true">
+      <condition field="${recording_dtmf_key}" expression="^(\d)$">
+        <action application="bind_meta_app" data="$1 a s execute_extension::record-manual-a XML sbc-features"/>
+      </condition>
+    </extension>
+
     <!-- An den Provider übergeben -->
     <extension name="to-provider">
       <condition field="${provider_dest}" expression="^\+?\d+$">
@@ -363,6 +382,54 @@
       <condition>
         <action application="log" data="WARNING Weiterleitung ohne gültiges Ziel: ${destination_number}"/>
         <action application="hangup" data="NO_ROUTE_DESTINATION"/>
+      </condition>
+    </extension>
+  </context>
+
+  <!--
+    =====================================================================
+    Funktionen während des Gesprächs (per Tastenkombination aus Teams)
+    =====================================================================
+    record-manual: Ansage an beide Seiten, danach Aufzeichnung bis zum
+    Gesprächsende. Läuft bereits eine Aufzeichnung, passiert nichts.
+  -->
+  <context name="sbc-features">
+    <!-- Gesprächs-UUID der A-Seite bestimmen (darauf läuft die Aufnahme) -->
+    <extension name="record-target-a" continue="true">
+      <condition field="destination_number" expression="^record-manual-a$">
+        <action application="set" data="sbc_a=${uuid}" inline="true"/>
+      </condition>
+    </extension>
+    <extension name="record-target-b" continue="true">
+      <condition field="destination_number" expression="^record-manual-b$">
+        <action application="set" data="sbc_a=${originator}" inline="true"/>
+      </condition>
+    </extension>
+    <extension name="record-busy" continue="true">
+      <condition field="destination_number" expression="^record-manual-[ab]$"/>
+      <condition field="${uuid_getvar(${sbc_a} sbc_record)}" expression="^true$">
+        <action application="log" data="INFO Tastenkombination: Aufzeichnung läuft bereits"/>
+      </condition>
+    </extension>
+    <extension name="record-start" continue="true">
+      <condition field="destination_number" expression="^record-manual-[ab]$"/>
+      <condition field="${uuid_getvar(${sbc_a} sbc_record)}" expression="^(?!true$)">
+        <action application="set" data="sbc_rec_file=$${recordings_dir}/${strftime(%Y%m%d-%H%M%S)}_${sbc_a}.wav"/>
+        <action application="set" data="sbc_rec_res=${uuid_setvar(${sbc_a} sbc_record true)}"/>
+        <action application="set" data="sbc_rec_res=${uuid_setvar(${sbc_a} RECORD_STEREO true)}"/>
+        <action application="log" data="INFO Aufzeichnung per Tastenkombination gestartet (Gespräch ${sbc_a})"/>
+      </condition>
+    </extension>
+    <extension name="record-start-announce" continue="true">
+      <condition field="destination_number" expression="^record-manual-[ab]$"/>
+      <condition field="${uuid_getvar(${sbc_a} sbc_record)}" expression="^(?!true$)"/>
+      <condition field="${recording_announcement}" expression="^true$">
+        <!-- Ansage in beide Richtungen einmischen (das Gespräch bleibt verbunden), die Aufnahme beginnt danach -->
+        <action application="set" data="sbc_b=${uuid_getvar(${sbc_a} signal_bond)}"/>
+        <action application="set" data="sbc_rec_res=${uuid_displace(${sbc_a} start $${recording_announcement_file} 0 mux)}"/>
+        <action application="set" data="sbc_rec_res=${uuid_displace(${sbc_b} start $${recording_announcement_file} 0 mux)}"/>
+        <action application="set" data="sbc_rec_res=${sched_api(+6 none uuid_record ${sbc_a} start ${sbc_rec_file})}"/>
+        <anti-action application="set" data="sbc_rec_res=${uuid_record(${sbc_a} start ${sbc_rec_file})}"/>
       </condition>
     </extension>
   </context>
