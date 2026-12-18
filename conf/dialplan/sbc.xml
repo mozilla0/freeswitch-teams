@@ -66,6 +66,32 @@
       </condition>
     </extension>
 
+    <!--
+      Gesprächsaufzeichnung für ausgewählte Teams-Nummern (RECORDING_NUMBERS).
+      Ansage als Early Media vor dem Klingeln, Aufnahme erst ab Annahme (Stereo:
+      links Anrufer, rechts Teams). Die Weboberfläche lädt die Datei danach hoch.
+    -->
+    <extension name="recording-in" continue="true">
+      <condition field="${teams_dest}" expression="$${recording_regex}">
+        <action application="set" data="sbc_record=true" inline="true"/>
+        <action application="log" data="INFO Gespräch an ${teams_dest} wird aufgezeichnet"/>
+      </condition>
+    </extension>
+    <extension name="recording-in-announce" continue="true">
+      <condition field="${sbc_record}" expression="^true$"/>
+      <condition field="${recording_announcement}" expression="^true$">
+        <action application="pre_answer"/>
+        <action application="playback" data="$${recording_announcement_file}"/>
+      </condition>
+    </extension>
+    <extension name="recording-in-start" continue="true">
+      <condition field="${sbc_record}" expression="^true$">
+        <action application="set" data="RECORD_STEREO=true"/>
+        <action application="set" data="media_bug_answer_req=true"/>
+        <action application="record_session" data="$${recordings_dir}/${strftime(%Y%m%d-%H%M%S)}_${uuid}.wav"/>
+      </condition>
+    </extension>
+
     <!-- An Teams übergeben, bei Ausfall nächster Microsoft-Proxy -->
     <extension name="to-teams">
       <condition field="${teams_dest}" expression="^\+\d+$">
@@ -246,6 +272,28 @@
       <condition field="${provider_number_format}" expression="^national$"/>
       <condition field="caller_id_number" expression="^\+((?!$${default_country_code})[1-9]\d{6,14})$">
         <action application="set" data="effective_caller_id_number=00$1" inline="true"/>
+      </condition>
+    </extension>
+
+    <!-- Gesprächsaufzeichnung: Ansage an die angerufene Person nach dem Abheben -->
+    <extension name="recording-out" continue="true">
+      <condition field="caller_id_number" expression="$${recording_regex}">
+        <action application="set" data="sbc_record=true" inline="true"/>
+        <action application="log" data="INFO Gespräch von ${caller_id_number} wird aufgezeichnet"/>
+      </condition>
+    </extension>
+    <extension name="recording-out-announce" continue="true">
+      <condition field="${sbc_record}" expression="^true$"/>
+      <condition field="${recording_announcement}" expression="^true$">
+        <action application="set" data="bridge_pre_execute_bleg_app=playback"/>
+        <action application="set" data="bridge_pre_execute_bleg_data=$${recording_announcement_file}"/>
+      </condition>
+    </extension>
+    <extension name="recording-out-start" continue="true">
+      <condition field="${sbc_record}" expression="^true$">
+        <action application="set" data="RECORD_STEREO=true"/>
+        <action application="set" data="media_bug_answer_req=true"/>
+        <action application="record_session" data="$${recordings_dir}/${strftime(%Y%m%d-%H%M%S)}_${uuid}.wav"/>
       </condition>
     </extension>
 

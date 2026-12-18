@@ -42,6 +42,12 @@ pub struct Record {
     pub codec: String,
     /// SIP Call-ID der eingehenden Seite (für Rückfragen beim Provider oder bei Microsoft)
     pub call_id: String,
+    /// UUID der A-Seite in FreeSWITCH (verknüpft Verlauf und Aufnahme)
+    #[serde(default)]
+    pub uuid: String,
+    /// Gespräch wurde aufgezeichnet
+    #[serde(default)]
+    pub recorded: bool,
 }
 
 pub struct CdrStore {
@@ -192,6 +198,17 @@ impl CdrStore {
         Ok(())
     }
 
+    /// Eintrag zu einer FreeSWITCH-UUID (für die Metadaten einer Aufnahme).
+    pub async fn find(&self, uuid: &str) -> Option<Record> {
+        if uuid.is_empty() || !self.enabled() {
+            return None;
+        }
+        self.query(2, Utc::now())
+            .await
+            .into_iter()
+            .find(|r| r.uuid == uuid)
+    }
+
     /// Einträge der letzten `days` Tage, neueste zuerst.
     pub async fn query(&self, days: u32, now: DateTime<Utc>) -> Vec<Record> {
         let days = days.clamp(1, self.retention_days.max(1));
@@ -314,6 +331,8 @@ pub fn record_from_event(ev: &HashMap<String, String>) -> Option<Record> {
         sip_status: g("variable_sip_term_status").to_string(),
         codec: first(&["variable_read_codec", "Channel-Read-Codec-Name"]),
         call_id: g("variable_sip_call_id").to_string(),
+        uuid: g("Unique-ID").to_string(),
+        recorded: g("variable_sbc_record") == "true",
     })
 }
 
@@ -388,6 +407,8 @@ mod tests {
             sip_status: String::new(),
             codec: String::new(),
             call_id: String::new(),
+            uuid: String::new(),
+            recorded: false,
         };
         assert!(is_foreign_outbound(&r, "+41"));
         r.to = "0049301234".into();
@@ -421,6 +442,8 @@ mod tests {
             sip_status: "200".into(),
             codec: "PCMA".into(),
             call_id: String::new(),
+            uuid: String::new(),
+            recorded: false,
         };
         let recent = mk(now.timestamp() - 3600);
         let old = mk(now.timestamp() - 40 * 86_400);

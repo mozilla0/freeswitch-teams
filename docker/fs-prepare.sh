@@ -16,7 +16,7 @@ GUI_KEYS="PROVIDER_PROXY PROVIDER_USERNAME PROVIDER_PASSWORD PROVIDER_REALM PROV
           PROVIDER_NUMBER_FORMAT PROVIDER_CALLER_ID_IN_FROM PROVIDER_ALLOWED_CIDRS
           DEFAULT_COUNTRY_CODE BLOCK_PREMIUM MAX_SESSIONS LOG_LEVEL TLS_VERIFY_POLICY
           ALLOWED_COUNTRY_CODES BLOCKED_PREFIXES MAX_CALLS_PER_USER MAX_OUTBOUND_CALLS MAX_CALL_MINUTES
-          FRAUD_ALERT_PER_HOUR"
+          FRAUD_ALERT_PER_HOUR RECORDING_NUMBERS RECORDING_ANNOUNCEMENT"
 
 fail() { echo "FEHLER: $*" >&2; exit 1; }
 
@@ -132,6 +132,9 @@ render_config() {
   export MAX_CALLS_PER_USER="${MAX_CALLS_PER_USER:-2}"
   export MAX_OUTBOUND_CALLS="${MAX_OUTBOUND_CALLS:-10}"
   export MAX_CALL_MINUTES="${MAX_CALL_MINUTES:-240}"
+  # Gesprächsaufzeichnung (leer = aus)
+  export RECORDING_NUMBERS="${RECORDING_NUMBERS:-}"
+  export RECORDING_ANNOUNCEMENT="${RECORDING_ANNOUNCEMENT:-true}"
 
   case "$PROVIDER_TRANSPORT" in udp|tcp|tls) ;; *) fail "PROVIDER_TRANSPORT muss udp, tcp oder tls sein" ;; esac
   case "$PROVIDER_NUMBER_FORMAT" in plus|digits|00|national) ;; *) fail "PROVIDER_NUMBER_FORMAT muss plus, digits, 00 oder national sein" ;; esac
@@ -178,6 +181,22 @@ render_config() {
   if [ -n "$cc_list" ]; then INTL_DENY_REGEX="^\\+(?!(?:$cc_list))"; else INTL_DENY_REGEX='(?!)'; fi
   if [ -n "$bp_list" ]; then BLOCKED_PREFIX_REGEX="^\\+(?:$bp_list)"; else BLOCKED_PREFIX_REGEX='(?!)'; fi
   MAX_CALL_SECONDS=$((MAX_CALL_MINUTES * 60))
+
+  # Gesprächsaufzeichnung: Nummern der Teams-Seite, mit oder ohne + im Vergleich
+  rec_list=""
+  for n in $(printf '%s' "$RECORDING_NUMBERS" | tr ',' ' '); do
+    echo "$n" | grep -Eq '^\+?[1-9][0-9]{6,14}$' || fail "RECORDING_NUMBERS: ungültige Nummer «$n» (E.164, z. B. +41441234560)"
+    rec_list="${rec_list:+$rec_list|}${n#+}"
+  done
+  if [ -n "$rec_list" ]; then RECORDING_REGEX="^\\+?(?:$rec_list)$"; else RECORDING_REGEX='(?!)'; fi
+  case "$RECORDING_ANNOUNCEMENT" in true|false) ;; *) fail "RECORDING_ANNOUNCEMENT muss true oder false sein" ;; esac
+  # Eigene Ansage (sounds/aufzeichnung.wav im Repo-Verzeichnis) hat Vorrang vor der mitgelieferten
+  if [ -r /etc/freeswitch-teams/sounds/aufzeichnung.wav ]; then
+    RECORDING_ANNOUNCEMENT_FILE=/etc/freeswitch-teams/sounds/aufzeichnung.wav
+  else
+    RECORDING_ANNOUNCEMENT_FILE=/etc/freeswitch/sounds/aufzeichnung.wav
+  fi
+  export RECORDING_REGEX RECORDING_ANNOUNCEMENT_FILE
   export INTL_DENY_REGEX BLOCKED_PREFIX_REGEX MAX_CALL_SECONDS
 
   # Zulässige Provider-Netze als ACL-Knoten
@@ -202,7 +221,8 @@ render_config() {
         ${PROVIDER_TRANSPORT} ${PROVIDER_CALLER_ID_IN_FROM} ${PROVIDER_NUMBER_FORMAT} ${DEFAULT_COUNTRY_CODE}
         ${TLS_VERIFY_POLICY} ${LOG_LEVEL} ${MAX_SESSIONS} ${X_ESL_PASSWORD} ${PROVIDER_ACL_DEFAULT}
         ${PROVIDER_ACL_NODES} ${BLOCK_PREMIUM} ${INTL_DENY_REGEX} ${BLOCKED_PREFIX_REGEX}
-        ${MAX_CALLS_PER_USER} ${MAX_OUTBOUND_CALLS} ${MAX_CALL_SECONDS}'
+        ${MAX_CALLS_PER_USER} ${MAX_OUTBOUND_CALLS} ${MAX_CALL_SECONDS}
+        ${RECORDING_REGEX} ${RECORDING_ANNOUNCEMENT} ${RECORDING_ANNOUNCEMENT_FILE}'
 
   umask 027
   for tpl in "$TPL_DIR"/*.tpl; do
@@ -220,6 +240,15 @@ render_config() {
 # Arbeitsverzeichnisse (tmpfs bei read_only)
 mkdir -p "$GEN_DIR" "$TLS_DIR" /run/freeswitch
 chown freeswitch:freeswitch "$GEN_DIR" "$TLS_DIR"
+
+# Aufnahmen im gemeinsamen Verzeichnis: FreeSWITCH schreibt, die Weboberfläche
+# (Gruppe 10001) lädt hoch und löscht. setgid, damit neue Dateien die Gruppe erben.
+# chmod vor chown: ohne CAP_FOWNER darf root fremde Dateien nicht mehr umstellen
+if [ ! -d "$SHARED_DIR/recordings" ]; then
+  mkdir -p "$SHARED_DIR/recordings"
+  chmod 2770 "$SHARED_DIR/recordings"
+  chown freeswitch:10001 "$SHARED_DIR/recordings"
+fi
 
 case "${1:-all}" in
   all)    render_config; prepare_tls ;;

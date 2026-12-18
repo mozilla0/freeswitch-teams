@@ -12,6 +12,7 @@ mod config;
 mod esl;
 mod logs;
 mod oidc;
+mod recorder;
 mod settings;
 mod version;
 
@@ -135,6 +136,9 @@ async fn main() {
     let cdr = cdr::CdrStore::new(&cfg);
     cdr.spawn(cfg.clone());
 
+    let recorder = recorder::Uploader::new(&cfg);
+    recorder.spawn(cdr.clone());
+
     let bind = cfg.bind;
     let cluster_cfg = cfg.cluster.clone();
     let cluster = cluster_cfg.as_ref().map(|c| {
@@ -158,6 +162,7 @@ async fn main() {
         cfg,
         logs,
         cdr,
+        recorder,
         cluster,
         entra,
         shutdown_requested: Mutex::new(None),

@@ -19,5 +19,9 @@
   <X-PRE-PROCESS cmd="set" data="max_calls_per_user=${MAX_CALLS_PER_USER}"/>
   <X-PRE-PROCESS cmd="set" data="max_outbound_calls=${MAX_OUTBOUND_CALLS}"/>
   <X-PRE-PROCESS cmd="set" data="max_call_seconds=${MAX_CALL_SECONDS}"/>
+  <X-PRE-PROCESS cmd="set" data="recording_regex=${RECORDING_REGEX}"/>
+  <X-PRE-PROCESS cmd="set" data="recording_announcement=${RECORDING_ANNOUNCEMENT}"/>
+  <X-PRE-PROCESS cmd="set" data="recording_announcement_file=${RECORDING_ANNOUNCEMENT_FILE}"/>
+  <X-PRE-PROCESS cmd="set" data="recordings_dir=/var/lib/freeswitch-teams/recordings"/>
   <X-PRE-PROCESS cmd="set" data="esl_password=${X_ESL_PASSWORD}"/>
 </include>

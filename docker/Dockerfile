@@ -18,7 +18,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates git build-essential automake autoconf libtool libtool-bin pkg-config \
       libssl-dev zlib1g-dev uuid-dev libpcre2-dev libedit-dev libsqlite3-dev \
       libcurl4-openssl-dev libspeex-dev libspeexdsp-dev libldns-dev libtiff-dev \
-      libjpeg-dev libminiupnpc-dev libnatpmp-dev libsrtp2-dev nasm yasm \
+      libjpeg-dev libminiupnpc-dev libnatpmp-dev libsrtp2-dev libsndfile1-dev nasm yasm \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /usr/src
@@ -64,7 +64,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates gettext-base openssl \
       libssl3 zlib1g libuuid1 libpcre2-8-0 libedit2 libsqlite3-0 libcurl4 \
       libspeex1 libspeexdsp1 libldns3 libtiff6 libjpeg62-turbo \
-      libminiupnpc17 libnatpmp1 libsrtp2-1 \
+      libminiupnpc17 libnatpmp1 libsrtp2-1 libsndfile1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /usr/local/lib/libsofia-sip-ua* /usr/local/lib/

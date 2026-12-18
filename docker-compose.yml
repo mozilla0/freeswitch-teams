@@ -33,6 +33,8 @@ services:
     volumes:
       # Konfiguration aus dem Repo – Änderungen brauchen nur einen Neustart, kein Rebuild
       - ./conf:/etc/freeswitch:ro
+      # Eigene Ansagen (z. B. sounds/aufzeichnung.wav), optional
+      - ./sounds:/etc/freeswitch-teams/sounds:ro
       # Zertifikate für SIP/TLS (z. B. certbot); ganzes Verzeichnis wegen der Symlinks in live/
       - ${TLS_HOST_DIR:-/etc/letsencrypt}:${TLS_HOST_DIR:-/etc/letsencrypt}:ro
       - freeswitch-data:/var/lib/freeswitch/db

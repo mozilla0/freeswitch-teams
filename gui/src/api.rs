@@ -31,6 +31,7 @@ pub struct AppState {
     pub cfg: Config,
     pub logs: Arc<LogHub>,
     pub cdr: Arc<crate::cdr::CdrStore>,
+    pub recorder: Arc<crate::recorder::Uploader>,
     pub cluster: Option<Arc<crate::cluster::Cluster>>,
     pub entra: Entra,
     /// Laufzeit von FreeSWITCH (Sekunden) beim Anfordern eines Neustarts «elegant».
@@ -560,6 +561,15 @@ pub async fn node_status(state: &AppState) -> ApiResult<Value> {
             None => false,
         }
     };
+    let recording = {
+        let numbers = settings::effective(&cfg.settings_file)
+            .get("RECORDING_NUMBERS")
+            .map(|(v, _)| v.clone())
+            .unwrap_or_default();
+        let mut r = state.recorder.status().await;
+        r["active"] = json!(!numbers.trim().is_empty());
+        r
+    };
     Ok(json!({
         "version": out[0].trim(),
         "uptime_sec": uptime_sec,
@@ -577,6 +587,7 @@ pub async fn node_status(state: &AppState) -> ApiResult<Value> {
             .unwrap_or(false),
         "fraud_alert": state.cdr.fraud_alert(&cfg.settings_file).await,
         "gui_version": crate::version::VERSION,
+        "recording": recording,
         "settings_hash": state.cluster.as_ref().map(|c| crate::cluster::settings_hash(
             &settings::load_overrides(&cfg.settings_file), &c.no_sync)),
     }))

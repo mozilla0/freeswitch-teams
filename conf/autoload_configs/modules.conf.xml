@@ -17,6 +17,8 @@
     <!-- Codecs (G.722) und Töne -->
     <load module="mod_spandsp"/>
     <load module="mod_native_file"/>
+    <!-- WAV für Ansagen und Gesprächsaufzeichnung -->
+    <load module="mod_sndfile"/>
     <load module="mod_tone_stream"/>
   </modules>
 </configuration>

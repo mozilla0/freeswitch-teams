@@ -222,8 +222,10 @@ const ROLE_LABEL = { primary: "Primär", secondary: "Sekundär" };
 
 function renderCluster(c) {
   const card = $("#cluster-card");
+  const before = clusterRole;
   clusterRole = c ? c.role : null;
-  $$(".node-col").forEach((n) => { n.hidden = !c || c.role !== "primary"; });
+  // Spalte «Knoten» erst jetzt bekannt: Listen neu zeichnen
+  if (before !== clusterRole) { renderHistory(); refreshCalls(); }
   card.hidden = !c;
   if (!c) return;
   const localHash = c.nodes[0] && c.nodes[0].settings_hash;
@@ -244,6 +246,17 @@ function renderCluster(c) {
     $("#cluster-nodes").append(el("tr", {}, el("td", { colspan: 9, class: "muted",
       text: "Dieser Knoten wird vom Primärknoten verwaltet. Status beider Knoten und Einstellungen siehe dort." })));
   }
+}
+
+function renderRecording(r) {
+  const show = isAdmin() && r && (r.active || r.pending > 0);
+  $("#recording-card").hidden = !show;
+  if (!show) return;
+  $("#rec-target").replaceChildren(r.upload_configured ? pill("eingerichtet", "ok")
+    : pill(`fehlt – Aufnahmen bleiben ${r.local_days} Tage lokal`, "bad"));
+  $("#rec-pending").textContent = numCH(r.pending);
+  $("#rec-last").textContent = r.last_upload ? `${dateCH(new Date(r.last_upload * 1000))} ${timeCH(new Date(r.last_upload * 1000))}` : "–";
+  $("#rec-error").textContent = r.last_error || "–";
 }
 
 async function refreshStatus() {
@@ -279,6 +292,7 @@ async function refreshStatus() {
 
   if (st.sbc_fqdn) $("#fqdn").textContent = st.sbc_fqdn;
   renderCluster(st.cluster);
+  renderRecording(st.recording);
   $("#ov-version").textContent = st.version || "–";
   $("#ov-uptime").textContent = duration(st.uptime_sec);
   // FreeSWITCH zählt Sitzungen: Ein Gespräch über den SBC belegt zwei (Provider- und Teams-Seite).
@@ -369,6 +383,7 @@ async function refreshCalls() {
   $("#calls-empty").hidden = calls.length > 0;
   const now = Date.now() / 1000;
   const showNode = clusterRole === "primary";
+  $$("#tab-calls .node-col").forEach((n) => { n.hidden = !showNode; });
   $("#calls").replaceChildren(...calls.map((c) => el("tr", {},
     showNode ? el("td", { text: c.node || "–" }) : null,
     el("td", { text: c.created_epoch ? timeCH(new Date(c.created_epoch * 1000)) : "–" }),
@@ -451,6 +466,7 @@ function renderHistory() {
   const q = $("#history-filter").value.replace(/\s/g, "");
   const rows = q ? historyRows.filter((c) => (c.from || "").includes(q) || (c.to || "").includes(q)) : historyRows;
   $("#history-empty").hidden = rows.length > 0;
+  $$("#tab-history .node-col").forEach((n) => { n.hidden = clusterRole !== "primary"; });
   $("#history-count").textContent = rows.length ? `${numCH(rows.length)} Gespräche` : "";
   $("#history").replaceChildren(...rows.map((c) => {
     const start = new Date(c.start * 1000);
@@ -461,7 +477,7 @@ function renderHistory() {
       el("td", { text: c.from || "–" }),
       el("td", { text: c.to || "–" }),
       el("td", { text: c.answer > 0 ? clock(c.billsec) : "–" }),
-      el("td", {}, historyResult(c)),
+      el("td", {}, historyResult(c), c.recorded ? pill("aufgezeichnet", "neutral") : null),
       el("td", { text: c.codec || "–" }),
     );
   }));

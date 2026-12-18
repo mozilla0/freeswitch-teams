@@ -2,3 +2,6 @@
 *.pem
 *.key
 !gui/tests/*.pem
+
+# Eigene Ansagen
+sounds/*.wav

@@ -295,6 +295,34 @@ ufw allow 40000:40999/udp
 
 Hat der Anbieter eine eigene Cloud-Firewall (z. B. im Kundenportal der VPS), müssen dort dieselben Ports offen sein. Port 5060 bleibt geschlossen, so laufen die meisten SIP-Scanner ins Leere. Auf Routern davor SIP-ALG ausschalten.
 
+## Gesprächsaufzeichnung
+
+Der SBC kann Gespräche ausgewählter Teams-Nummern aufzeichnen und an ein externes Aufzeichnungssystem übergeben. Er selbst speichert die Aufnahmen nur so lange, bis der Upload geklappt hat.
+
+> **Rechtlicher Hinweis (Schweiz, keine Rechtsberatung):** Wer als Gesprächsteilnehmer ein nichtöffentliches Gespräch ohne Einwilligung der anderen aufnimmt, macht sich nach **Art. 179ter StGB** strafbar. Ausgenommen sind nach **Art. 179quinquies StGB** nur Gespräche mit Hilfs-, Rettungs- und Sicherheitsdiensten sowie Gespräche im Geschäftsverkehr über **Bestellungen, Aufträge, Reservationen und ähnliche Geschäftsvorfälle** – und diese Aufnahmen dürfen nur zum Beweis verwendet werden. Aufnahmen sind zudem **Personendaten nach DSG**: Zweck festlegen und transparent informieren (Art. 6 und 19 DSG), nur so lange aufbewahren wie nötig, Zugriff beschränken und Daten sicher übertragen (Art. 8 DSG). Mitarbeitende sind vorgängig zu informieren; eine dauernde Überwachung des Verhaltens am Arbeitsplatz ist unzulässig (Art. 26 ArGV 3). Die Ansage vor der Aufzeichnung deshalb eingeschaltet lassen und den Einsatz rechtlich prüfen lassen.
+
+**Ablauf**
+
+1. In der Weboberfläche unter *Einstellungen › Gesprächsaufzeichnung* die Teams-Nummern eintragen (z. B. die Nummer einer Bestellannahme), danach «Übernehmen»
+2. Eingehend: Die Anrufenden hören vor dem Klingeln die Ansage (Early Media). Ausgehend: Die angerufene Person hört sie nach dem Abheben
+3. Aufgezeichnet wird ab der Annahme, in Stereo (links die A-Seite, rechts die Gegenseite), als WAV
+4. Die Weboberfläche lädt jede fertige Aufnahme hoch und löscht sie danach lokal. Klappt der Upload nicht, versucht sie es alle 30 Sekunden erneut; nach `RECORDING_LOCAL_DAYS` (Standard 7) wird die Aufnahme auch ohne Upload gelöscht
+
+**Schnittstelle zum Aufzeichnungssystem**
+
+`POST` an `RECORDING_UPLOAD_URL` (nur HTTPS), `Content-Type: multipart/form-data`, optional mit `Authorization: <RECORDING_UPLOAD_AUTH>`:
+
+| Teil | Inhalt |
+|---|---|
+| `metadata` | JSON: `file`, `uuid`, `node`, `size`, `sha256` und `call` (Beginn, Annahme, Ende, Dauer, Richtung, Von, Nach, Ergebnis, Codec, SIP Call-ID aus dem Anrufverlauf) |
+| `audio` | Die Aufnahme (`audio/wav`) |
+
+Jede Antwort mit Status 2xx gilt als angenommen. Die meisten Aufzeichnungs- oder Ablagesysteme nehmen so etwas über einen kleinen Webhook entgegen (z. B. Azure Function, Power Automate mit HTTP-Trigger oder ein eigener Dienst, der die Datei in SharePoint oder einem Archiv ablegt).
+
+**Ansage:** Mitgeliefert ist `conf/sounds/aufzeichnung.wav` (synthetische Stimme: «Dieses Gespräch wird zu Qualitäts- und Nachweiszwecken aufgezeichnet.»). Eine eigene Ansage als `sounds/aufzeichnung.wav` ablegen (siehe `sounds/README.md`).
+
+Die Übersicht zeigt Admins den Stand (Upload-Ziel, noch nicht übertragene Aufnahmen, letzter Fehler); im Verlauf sind aufgezeichnete Gespräche markiert. Teams-interne Gespräche und Gespräche anderer Nummern erfasst der SBC nicht. Für eine umfassende Aufzeichnung in Teams sind zertifizierte Compliance-Recording-Lösungen gedacht.
+
 ## Hochverfügbarkeit mit zwei SBCs
 
 Zwei SBCs an verschiedenen Standorten (z. B. zwei VPS bei verschiedenen Anbietern) halten die Telefonie auch beim Ausfall eines Servers am Laufen. Teams verteilt die Anrufe selbst auf beide und weicht aus, wenn einer nicht antwortet.

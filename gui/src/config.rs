@@ -25,6 +25,11 @@ pub struct Config {
     pub cdr_retention_days: u32,
     /// Hochverfügbarkeit (leer = einzelner SBC)
     pub cluster: Option<ClusterConfig>,
+    /// Gesprächsaufzeichnung: lokales Verzeichnis, Upload-Ziel und Aufbewahrung ohne Upload
+    pub recording_dir: PathBuf,
+    pub recording_upload_url: Option<String>,
+    pub recording_upload_auth: Option<String>,
+    pub recording_local_days: u32,
 }
 
 #[derive(Clone)]
@@ -148,6 +153,22 @@ impl Config {
                 .ok_or("CDR_RETENTION_DAYS muss eine Zahl von 0 bis 30 sein")?,
         };
 
+        let recording_upload_url = var("RECORDING_UPLOAD_URL");
+        if let Some(u) = &recording_upload_url {
+            let local = u.starts_with("http://127.0.0.1") || u.starts_with("http://localhost");
+            if !u.starts_with("https://") && !local {
+                return Err("RECORDING_UPLOAD_URL muss mit https:// beginnen (Aufnahmen sind Personendaten)".into());
+            }
+        }
+        let recording_local_days = match var("RECORDING_LOCAL_DAYS") {
+            None => 7,
+            Some(v) => v
+                .parse::<u32>()
+                .ok()
+                .filter(|d| (1..=30).contains(d))
+                .ok_or("RECORDING_LOCAL_DAYS muss eine Zahl von 1 bis 30 sein")?,
+        };
+
         Ok(Self {
             bind,
             esl_addr: format!(
@@ -178,6 +199,12 @@ impl Config {
                 .into(),
             cdr_retention_days,
             cluster: cluster_from_env()?,
+            recording_dir: var("RECORDING_DIR")
+                .unwrap_or_else(|| "/var/lib/freeswitch-teams/recordings".into())
+                .into(),
+            recording_upload_url,
+            recording_upload_auth: var("RECORDING_UPLOAD_AUTH"),
+            recording_local_days,
         })
     }
 }

@@ -2,6 +2,20 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.8.0] – 2026-12-18
+
+### Neu
+
+- Gesprächsaufzeichnung für ausgewählte Teams-Nummern (`RECORDING_NUMBERS`) mit Ansage vor der Aufzeichnung (eingehend vor dem Klingeln, ausgehend nach dem Abheben), Aufnahme in Stereo ab Annahme
+- Anbindung eines externen Aufzeichnungssystems: Upload jeder Aufnahme mit Metadaten per HTTPS (`RECORDING_UPLOAD_URL`, `RECORDING_UPLOAD_AUTH`), danach lokal gelöscht; ohne Upload höchstens `RECORDING_LOCAL_DAYS` Tage aufbewahrt
+- Übersicht zeigt Admins den Stand der Aufzeichnung, der Verlauf markiert aufgezeichnete Gespräche
+- Mitgelieferte Ansage (`conf/sounds/aufzeichnung.wav`), eigene Ansage über `sounds/aufzeichnung.wav`
+- README: Abschnitt «Gesprächsaufzeichnung» mit Hinweisen zu Art. 179ter/179quinquies StGB und DSG
+
+### Geändert
+
+- FreeSWITCH-Image enthält `mod_sndfile` (WAV für Ansagen und Aufnahmen)
+
 ## [0.7.1] – 2026-12-18
 
 ### Geändert

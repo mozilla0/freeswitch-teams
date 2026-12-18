@@ -46,6 +46,8 @@ pub const FIELDS: &[Field] = &[
     Field { key: "MAX_OUTBOUND_CALLS", label: "Gespräche nach aussen gesamt", help: "Höchstzahl gleichzeitiger Gespräche von Teams zum Provider, über alle Benutzer. Begrenzt den möglichen Schaden bei Missbrauch. 0 = unbegrenzt (dann gilt nur «Max. Sitzungen»).", kind: Kind::Number, options: &[], default: "10", group: "Schutz vor Missbrauch" },
     Field { key: "MAX_CALL_MINUTES", label: "Höchstdauer (Minuten)", help: "Gespräche von Teams nach aussen werden nach dieser Dauer beendet. Schützt vor stundenlangen Verbindungen zu teuren Zielen. 0 = unbegrenzt.", kind: Kind::Number, options: &[], default: "240", group: "Schutz vor Missbrauch" },
     Field { key: "FRAUD_ALERT_PER_HOUR", label: "Warnung ab Auslandsanrufen pro Stunde", help: "Werden innerhalb einer Stunde mehr Anrufe ins Ausland gezählt, zeigt die Übersicht eine Warnung und das Log einen Eintrag. Wirkt sofort, ohne Neustart. 0 = keine Warnung.", kind: Kind::Number, options: &[], default: "20", group: "Schutz vor Missbrauch" },
+    Field { key: "RECORDING_NUMBERS", label: "Aufzuzeichnende Nummern", help: "Teams-Nummern im E.164-Format, kommagetrennt (z. B. +41441234560 für eine Bestellannahme). Gespräche von und zu diesen Nummern werden aufgezeichnet und an das externe Aufzeichnungssystem übertragen. Leer = keine Aufzeichnung. Rechtlich heikel: siehe README «Gesprächsaufzeichnung» (Art. 179ter StGB, DSG).", kind: Kind::Text, options: &[], default: "", group: "Gesprächsaufzeichnung" },
+    Field { key: "RECORDING_ANNOUNCEMENT", label: "Ansage vor der Aufzeichnung", help: "true = vor jedem aufgezeichneten Gespräch hört die Gegenseite «Dieses Gespräch wird aufgezeichnet». Bei eingehenden Anrufen vor dem Klingeln, bei ausgehenden nach dem Abheben. Nur ausschalten, wenn die Aufzeichnung ohne Hinweis rechtlich abgeklärt ist (Art. 179quinquies StGB).", kind: Kind::Select, options: &["true", "false"], default: "true", group: "Gesprächsaufzeichnung" },
     Field { key: "MAX_SESSIONS", label: "Max. Sitzungen", help: "Höchstzahl gleichzeitiger Sitzungen in FreeSWITCH. Ein Gespräch über den SBC belegt zwei Sitzungen (Provider- und Teams-Seite): 50 Sitzungen = 25 gleichzeitige Gespräche. Schützt den Server vor Überlastung.", kind: Kind::Number, options: &[], default: "50", group: "System" },
     Field { key: "LOG_LEVEL", label: "Loglevel", help: "Wie ausführlich FreeSWITCH protokolliert: debug = sehr ausführlich (nur zur Fehlersuche), info = Normalbetrieb, notice/warning/err = nur Wichtiges bzw. Fehler.", kind: Kind::Select, options: &["debug", "info", "notice", "warning", "err"], default: "info", group: "System" },
     Field { key: "TLS_VERIFY_POLICY", label: "TLS-Prüfung Teams", help: "Prüfung der Zertifikate auf der Teams-Seite. out = der SBC prüft das Zertifikat von Microsoft (empfohlen). none schaltet die Prüfung ab und ist nur zur Fehlersuche gedacht.", kind: Kind::Select, options: &["out", "none", "in", "all"], default: "out", group: "System" },
@@ -124,6 +126,17 @@ pub fn validate(key: &str, value: &str) -> Result<(), String> {
                     return Err(format!(
                         "Erlaubte Länder: «{cc}» ist keine Ländervorwahl (1–3 Ziffern, ohne +)"
                     ));
+                }
+            }
+        }
+        "RECORDING_NUMBERS" => {
+            for n in value.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                let digits = n.strip_prefix('+').unwrap_or(n);
+                if !(7..=15).contains(&digits.len())
+                    || !digits.chars().all(|c| c.is_ascii_digit())
+                    || digits.starts_with('0')
+                {
+                    return Err(format!("Aufzuzeichnende Nummern: «{n}» ist keine E.164-Nummer (z. B. +41441234560)"));
                 }
             }
         }
@@ -247,6 +260,8 @@ mod tests {
         assert!(validate("BLOCKED_PREFIXES", "881,4190").is_ok());
         assert!(validate("BLOCKED_PREFIXES", "88a").is_err());
         assert!(validate("MAX_CALL_MINUTES", "2000").is_err());
+        assert!(validate("RECORDING_NUMBERS", "+41441234560, +41441234561").is_ok());
+        assert!(validate("RECORDING_NUMBERS", "0441234560").is_err());
     }
 
     #[test]
