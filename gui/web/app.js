@@ -5,6 +5,11 @@
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
+// Anzeige für Ja/Nein-Werte; gespeichert wird weiterhin true/false
+function optionText(o) {
+  return o === "true" ? "Ein" : o === "false" ? "Aus" : o;
+}
+
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -591,7 +596,7 @@ function renderField(f, locked = false) {
   let input;
   if (f.kind === "select") {
     input = el("select", { id, name: f.key, disabled: ro },
-      ...f.options.map((o) => el("option", { value: o, text: o, selected: o === f.value })));
+      ...f.options.map((o) => el("option", { value: o, text: optionText(o), selected: o === f.value })));
   } else if (f.kind === "password") {
     input = el("input", { id, name: f.key, type: "password", autocomplete: "new-password", readonly: ro,
       placeholder: f.is_set ? "•••••••• (gesetzt)" : "nicht gesetzt" });

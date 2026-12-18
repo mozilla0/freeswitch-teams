@@ -2,6 +2,13 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.9.2] – 2026-12-18
+
+### Behoben
+
+- Einstellungen: Hinweis zur Ansage vor der Aufzeichnung nennt jetzt Art. 179ter StGB (Strafbarkeit) und die Ausnahmen nach Art. 179quinquies StGB richtig
+- Einstellungen: Ja/Nein-Auswahl zeigt «Ein» und «Aus» statt «true» und «false»
+
 ## [0.9.1] – 2026-12-18
 
 ### Neu
