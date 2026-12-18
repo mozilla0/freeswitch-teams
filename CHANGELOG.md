@@ -4,6 +4,10 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog]
 
 ## [0.9.1] – 2026-12-18
 
+### Neu
+
+- README: Abschnitt «Anforderungen an den Server» mit Richtwerten für CPU, RAM, Disk, Netz und Standort
+
 ### Behoben
 
 - `deploy/ops.sh update` konnte nach der Sicherung ohne Meldung abbrechen. Die Abfrage der Images ist robuster, und bei einem Fehler nennt das Skript jetzt Zeile und Befehl

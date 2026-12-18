@@ -53,13 +53,36 @@ Gateways, Gespräche und Verlauf in den Screenshots sind Beispieldaten aus einer
 
 | Was | Details |
 |---|---|
-| Server | Linux mit Docker und Docker Compose, öffentliche IPv4-Adresse (ohne NAT am einfachsten) |
-| Ressourcen | 1 vCPU und 512 MB RAM reichen für einige gleichzeitige Gespräche |
+| Server | Linux mit Docker und Docker Compose, öffentliche IPv4-Adresse (ohne NAT am einfachsten) – siehe [Anforderungen an den Server](#anforderungen-an-den-server) |
 | FQDN | z. B. `sbc.example.ch`, A-Record auf die öffentliche IP. Die Domain muss im M365-Tenant verifiziert sein. |
 | Zertifikat | Öffentlich vertrauenswürdig (Let's Encrypt geht), FQDN im CN oder SAN |
 | Teams | Lizenzen *Teams Phone* und *Microsoft Teams* für jeden Benutzer |
 | SIP-Trunk | Trunk mit Registrierung (Benutzername und Passwort) |
 | Firewall | siehe [Firewall](#firewall) |
+
+### Anforderungen an den Server
+
+Ein kleiner virtueller Server (Einstiegs-VPS) genügt. Der SBC leitet die Sprache nur weiter und verschlüsselt sie zu Teams (SRTP); solange beide Seiten denselben Codec sprechen (G.711, Standard), wird nichts umgerechnet. Die Werte sind Richtwerte:
+
+| | Minimum | Empfohlen |
+|---|---|---|
+| CPU | 1 vCPU | 2 vCPU |
+| RAM | 1 GB | 2 GB |
+| Disk | 10 GB | 20 GB, mehr bei lokaler Zwischenablage von Aufnahmen |
+| Gleichzeitige Gespräche | etwa 10 | etwa 25–50 (Standard `MAX_SESSIONS=50` = 25 Gespräche) |
+| Netz | 100 kbit/s pro Gespräch und Richtung | symmetrische Anbindung, geringe Paketverluste |
+
+Worauf es sonst ankommt:
+
+- **Feste öffentliche IPv4-Adresse** direkt am Server (oder 1:1-NAT). Teams und der Provider müssen den SBC unter dieser Adresse erreichen; IPv6 ist nicht nötig
+- **Standort Schweiz oder EU:** kurze Wege zu den europäischen Microsoft-Rechenzentren und zum Provider halten die Verzögerung gering (Ping zu `sip.pstnhub.microsoft.com` idealerweise unter 50 ms)
+- **Firewall des Hosters** (falls vorhanden) frei einstellbar für TCP 5061, UDP/TCP 5080 und den RTP-Bereich
+- **Linux** mit aktuellem Docker Engine und Compose-Plugin, z. B. Debian 12/13 oder Ubuntu 22.04/24.04 (x86_64)
+- **Uhrzeit per NTP:** wichtig für TLS und bei zwei SBCs für die Knoten-Schnittstelle
+- **Keine SIP-ALG** oder SIP-«Optimierung» im Netz vor dem Server
+- Für Hochverfügbarkeit zwei Server an **verschiedenen Standorten**, idealerweise bei verschiedenen Anbietern
+
+Der SBC verträgt sich mit anderen Diensten auf demselben Server (z. B. Reverse Proxy, weitere Container), solange die Ports nicht doppelt belegt sind. Bei vielen gleichzeitigen Gesprächen lohnt sich ein eigener Server.
 
 ## Schnellstart
 
