@@ -95,6 +95,7 @@ Selbst bauen statt Images von ghcr.io: `docker compose build` (FreeSWITCH wird a
 | `MAX_CALLS_PER_USER` / `MAX_OUTBOUND_CALLS` | `2` / `10` | Gleichzeitige Gespräche nach aussen pro Absender / gesamt (0 = unbegrenzt) |
 | `MAX_CALL_MINUTES` | `240` | Höchstdauer eines Gesprächs nach aussen (0 = unbegrenzt) |
 | `FRAUD_ALERT_PER_HOUR` | `20` | Warnung ab so vielen Auslandsanrufen pro Stunde (0 = aus) |
+| `HOLD_MUSIC` | `true` | Wartemusik für den Teams-Benutzer, wenn die Gegenseite das Gespräch hält |
 | `TLS_VERIFY_POLICY` | `out` | Zertifikat von Microsoft prüfen (`none` nur zur Fehlersuche) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `notice`, `warning`, `err` |
 | `TLS_HOST_DIR` | `/etc/letsencrypt` | Verzeichnis, das in den Container gemountet wird |
@@ -294,6 +295,10 @@ ufw allow 40000:40999/udp
 ```
 
 Hat der Anbieter eine eigene Cloud-Firewall (z. B. im Kundenportal der VPS), müssen dort dieselben Ports offen sein. Port 5060 bleibt geschlossen, so laufen die meisten SIP-Scanner ins Leere. Auf Routern davor SIP-ALG ausschalten.
+
+## Wartemusik
+
+Drückt die Gegenseite «Halten» (z. B. am Handy), hört der Teams-Benutzer Musik statt Stille (`HOLD_MUSIC=true`, in der Weboberfläche unter *Ansagen und Musik*). Mitgeliefert ist `conf/sounds/wartemusik.wav`, eine eigens erzeugte, lizenzfreie Melodie. Eine eigene Datei als `sounds/wartemusik.wav` ablegen (siehe `sounds/README.md`); bei fremder Musik die Rechte für Wartemusik beachten. Hält der Teams-Benutzer selbst, spielt Teams seine eigene Wartemusik ab.
 
 ## Gesprächsaufzeichnung
 

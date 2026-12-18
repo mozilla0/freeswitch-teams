@@ -23,5 +23,6 @@
   <X-PRE-PROCESS cmd="set" data="recording_announcement=${RECORDING_ANNOUNCEMENT}"/>
   <X-PRE-PROCESS cmd="set" data="recording_announcement_file=${RECORDING_ANNOUNCEMENT_FILE}"/>
   <X-PRE-PROCESS cmd="set" data="recordings_dir=/var/lib/freeswitch-teams/recordings"/>
+  <X-PRE-PROCESS cmd="set" data="provider_hold_music=${PROVIDER_HOLD_MUSIC}"/>
   <X-PRE-PROCESS cmd="set" data="esl_password=${X_ESL_PASSWORD}"/>
 </include>

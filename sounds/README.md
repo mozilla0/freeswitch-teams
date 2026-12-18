@@ -1,6 +1,11 @@
 # Eigene Ansagen
 
-Liegt hier eine Datei `aufzeichnung.wav`, spielt der SBC sie vor aufgezeichneten Gesprächen ab – statt der mitgelieferten Ansage (`conf/sounds/aufzeichnung.wav`, synthetische Stimme).
+Dateien hier haben Vorrang vor den mitgelieferten unter `conf/sounds/`:
+
+| Datei | Verwendung |
+|---|---|
+| `aufzeichnung.wav` | Ansage vor aufgezeichneten Gesprächen (mitgeliefert: synthetische Stimme) |
+| `wartemusik.wav` | Wartemusik, wenn die Gegenseite hält (mitgeliefert: eigens erzeugte Melodie). Bei fremder Musik die Rechte für Wartemusik klären |
 
 Format: WAV, Mono, 8 kHz oder 16 kHz, 16 Bit. Umwandeln zum Beispiel mit:
 

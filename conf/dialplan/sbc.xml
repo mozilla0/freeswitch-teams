@@ -18,6 +18,8 @@
         <action application="set" data="media_timeout=300000"/>
         <action application="set" data="media_hold_timeout=1800000"/>
         <action application="set" data="rtp_secure_media=forbidden"/>
+        <!-- Hält die Gegenseite (z. B. das Handy), hört der Teams-Benutzer Wartemusik statt Stille -->
+        <action application="set" data="hold_music=$${provider_hold_music}"/>
       </condition>
     </extension>
 
@@ -301,7 +303,7 @@
     <extension name="to-provider">
       <condition field="${provider_dest}" expression="^\+?\d+$">
         <action application="log" data="INFO Teams -> Provider: ${caller_id_number} (an Provider: ${effective_caller_id_number}) -> ${provider_dest}"/>
-        <action application="bridge" data="{sip_cid_type=pid,originate_timeout=90,media_timeout=300000,media_hold_timeout=1800000}[force_transfer_context=refer,rtp_secure_media=forbidden]sofia/gateway/provider/${provider_dest}"/>
+        <action application="bridge" data="{sip_cid_type=pid,originate_timeout=90,media_timeout=300000,media_hold_timeout=1800000}[force_transfer_context=refer,rtp_secure_media=forbidden,hold_music=$${provider_hold_music}]sofia/gateway/provider/${provider_dest}"/>
         <action application="log" data="WARNING Provider nicht erreichbar oder Anruf abgelehnt: ${originate_disposition}"/>
         <action application="hangup" data="${originate_disposition}"/>
       </condition>

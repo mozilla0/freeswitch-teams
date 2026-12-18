@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.9.0] – 2026-12-18
+
+### Neu
+
+- Wartemusik: Hält die Gegenseite das Gespräch (z. B. Halten-Taste am Handy), hört der Teams-Benutzer Musik statt Stille. Abschaltbar mit `HOLD_MUSIC`, mitgelieferte lizenzfreie Melodie, eigene Datei über `sounds/wartemusik.wav`
+
 ## [0.8.0] – 2026-12-18
 
 ### Neu

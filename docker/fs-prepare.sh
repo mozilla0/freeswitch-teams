@@ -16,7 +16,7 @@ GUI_KEYS="PROVIDER_PROXY PROVIDER_USERNAME PROVIDER_PASSWORD PROVIDER_REALM PROV
           PROVIDER_NUMBER_FORMAT PROVIDER_CALLER_ID_IN_FROM PROVIDER_ALLOWED_CIDRS
           DEFAULT_COUNTRY_CODE BLOCK_PREMIUM MAX_SESSIONS LOG_LEVEL TLS_VERIFY_POLICY
           ALLOWED_COUNTRY_CODES BLOCKED_PREFIXES MAX_CALLS_PER_USER MAX_OUTBOUND_CALLS MAX_CALL_MINUTES
-          FRAUD_ALERT_PER_HOUR RECORDING_NUMBERS RECORDING_ANNOUNCEMENT"
+          FRAUD_ALERT_PER_HOUR RECORDING_NUMBERS RECORDING_ANNOUNCEMENT HOLD_MUSIC"
 
 fail() { echo "FEHLER: $*" >&2; exit 1; }
 
@@ -135,6 +135,8 @@ render_config() {
   # Gesprächsaufzeichnung (leer = aus)
   export RECORDING_NUMBERS="${RECORDING_NUMBERS:-}"
   export RECORDING_ANNOUNCEMENT="${RECORDING_ANNOUNCEMENT:-true}"
+  # Wartemusik, wenn die Gegenseite hält (true/false)
+  export HOLD_MUSIC="${HOLD_MUSIC:-true}"
 
   case "$PROVIDER_TRANSPORT" in udp|tcp|tls) ;; *) fail "PROVIDER_TRANSPORT muss udp, tcp oder tls sein" ;; esac
   case "$PROVIDER_NUMBER_FORMAT" in plus|digits|00|national) ;; *) fail "PROVIDER_NUMBER_FORMAT muss plus, digits, 00 oder national sein" ;; esac
@@ -197,6 +199,19 @@ render_config() {
     RECORDING_ANNOUNCEMENT_FILE=/etc/freeswitch/sounds/aufzeichnung.wav
   fi
   export RECORDING_REGEX RECORDING_ANNOUNCEMENT_FILE
+
+  # Wartemusik: eigene Datei (sounds/wartemusik.wav) vor der mitgelieferten
+  case "$HOLD_MUSIC" in
+    true)
+      if [ -r /etc/freeswitch-teams/sounds/wartemusik.wav ]; then
+        PROVIDER_HOLD_MUSIC=/etc/freeswitch-teams/sounds/wartemusik.wav
+      else
+        PROVIDER_HOLD_MUSIC=/etc/freeswitch/sounds/wartemusik.wav
+      fi ;;
+    false) PROVIDER_HOLD_MUSIC=silence ;;
+    *) fail "HOLD_MUSIC muss true oder false sein" ;;
+  esac
+  export PROVIDER_HOLD_MUSIC
   export INTL_DENY_REGEX BLOCKED_PREFIX_REGEX MAX_CALL_SECONDS
 
   # Zulässige Provider-Netze als ACL-Knoten
@@ -222,7 +237,7 @@ render_config() {
         ${TLS_VERIFY_POLICY} ${LOG_LEVEL} ${MAX_SESSIONS} ${X_ESL_PASSWORD} ${PROVIDER_ACL_DEFAULT}
         ${PROVIDER_ACL_NODES} ${BLOCK_PREMIUM} ${INTL_DENY_REGEX} ${BLOCKED_PREFIX_REGEX}
         ${MAX_CALLS_PER_USER} ${MAX_OUTBOUND_CALLS} ${MAX_CALL_SECONDS}
-        ${RECORDING_REGEX} ${RECORDING_ANNOUNCEMENT} ${RECORDING_ANNOUNCEMENT_FILE}'
+        ${RECORDING_REGEX} ${RECORDING_ANNOUNCEMENT} ${RECORDING_ANNOUNCEMENT_FILE} ${PROVIDER_HOLD_MUSIC}'
 
   umask 027
   for tpl in "$TPL_DIR"/*.tpl; do
