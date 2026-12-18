@@ -2,6 +2,21 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.10.0] – 2026-12-18
+
+### Neu
+
+- Ton-Prüfung bei laufenden Gesprächen: Die Weboberfläche fragt alle 4 Sekunden die RTP-Zähler beider Seiten ab. Unter «Gespräche» zeigt die neue Spalte «Ton», ob von Provider und Teams Ton ankommt (mit Paketzahlen und MOS als Tooltip). Kommt von einer Seite 8 Sekunden lang nichts, erscheint «kein Ton von …», im Log steht eine Warnung und der Anrufverlauf merkt sich das Problem
+
+### Geändert
+
+- Neue Ansage vor aufgezeichneten Gesprächen: «Das nachfolgende Gespräch wird aus Qualitätsgründen aufgezeichnet.» mit natürlicherer Stimme
+
+### Behoben
+
+- Eingehende Anrufe: Schickt der Provider die nationale Nummer als Anzeigenamen (z. B. 0791234567), zeigte Teams diese statt der Nummer mit +41 an. Ein reiner Ziffern-Name wird jetzt durch die Nummer im Format +41… ersetzt
+- Absender im Format +41… werden auch dann sauber übernommen, wenn der Provider sie schon international schickt
+
 ## [0.9.2] – 2026-12-18
 
 ### Behoben

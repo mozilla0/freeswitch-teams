@@ -11,6 +11,7 @@ mod cluster;
 mod config;
 mod esl;
 mod logs;
+mod media;
 mod oidc;
 mod recorder;
 mod settings;
@@ -133,8 +134,11 @@ async fn main() {
     let logs = logs::LogHub::new();
     logs.spawn(cfg.clone());
 
+    let media = media::MediaMonitor::new();
+    media.spawn(cfg.clone());
+
     let cdr = cdr::CdrStore::new(&cfg);
-    cdr.spawn(cfg.clone());
+    cdr.spawn(cfg.clone(), media.clone());
 
     let recorder = recorder::Uploader::new(&cfg);
     recorder.spawn(cdr.clone());
@@ -163,6 +167,7 @@ async fn main() {
         logs,
         cdr,
         recorder,
+        media,
         cluster,
         entra,
         shutdown_requested: Mutex::new(None),

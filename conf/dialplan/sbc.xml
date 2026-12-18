@@ -40,9 +40,26 @@
         <action application="set" data="effective_caller_id_number=+$${default_country_code}$1" inline="true"/>
       </condition>
     </extension>
+    <extension name="cid-e164" continue="true">
+      <condition field="caller_id_number" expression="^(\+[1-9]\d{6,14})$">
+        <action application="set" data="effective_caller_id_number=$1" inline="true"/>
+      </condition>
+    </extension>
     <extension name="cid-cc" continue="true">
       <condition field="caller_id_number" expression="^($${default_country_code}[1-9]\d{8})$">
         <action application="set" data="effective_caller_id_number=+$1" inline="true"/>
+      </condition>
+    </extension>
+
+    <!--
+      Viele Provider schicken als Anzeigename die nationale Nummer (z. B. 0791234567).
+      Teams zeigt diesen Namen im Anruffenster und im Verlauf an. Besteht der Name nur
+      aus Ziffern, wird er durch die Nummer im Format +41… ersetzt.
+    -->
+    <extension name="cid-name" continue="true">
+      <condition field="${effective_caller_id_number}" expression="^\+"/>
+      <condition field="caller_id_name" expression="^[+0-9 ()/.-]*$">
+        <action application="set" data="effective_caller_id_name=${effective_caller_id_number}" inline="true"/>
       </condition>
     </extension>
 

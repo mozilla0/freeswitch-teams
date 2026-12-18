@@ -533,6 +533,8 @@ Gesprächsfluss im Überblick:
 | Provider-Gateway `FAIL_WAIT` | Zugangsdaten, `PROVIDER_REALM`/`PROVIDER_PROXY`, ausgehende Verbindung zum Provider |
 | Eingehende Anrufe kommen nicht an | `PROVIDER_ALLOWED_CIDRS` zu eng, Zielnummer in unbekanntem Format (Log: «Unbekannte Zielnummer») |
 | Kein Ton | RTP-Ports in der Firewall, `PUBLIC_IP` falsch, NAT ohne 1:1-Weiterleitung |
+| Ton nur in eine Richtung | Unter «Gespräche» zeigt die Spalte «Ton», von welcher Seite nichts ankommt («kein Ton von Teams» bzw. «kein Ton vom Provider»); der Verlauf merkt sich das. Kommt von einer Seite nichts, blockiert meist eine Firewall (Host, Hoster oder Provider) UDP 40000–40999 von dieser Seite, oder die Gegenseite schickt den Ton an eine falsche Adresse (`PUBLIC_IP` prüfen) |
+| Teams zeigt den Anrufer ohne +41 | Der Provider schickt die nationale Nummer als Anzeigenamen. Ab 0.10.0 ersetzt der SBC einen reinen Ziffern-Namen durch die Nummer im Format +41… |
 | Absender wird vom Provider abgelehnt | `PROVIDER_NUMBER_FORMAT` oder `PROVIDER_CALLER_ID_IN_FROM` anpassen; die Nummer muss zum Trunk gehören |
 | Weiterleitung schlägt fehl | Log nach «Weiterleitung» durchsuchen; Ziel und x-m/x-t-Parameter mit SIP-Trace prüfen |
 | Weboberfläche: «Anmeldung ohne MFA ist nicht erlaubt (Methoden: pwd)» | Entra ID hat für diese Anmeldung keine MFA verlangt (z. B. Security Defaults mit gemerkter Sitzung). Conditional-Access-Richtlinie einrichten: Zielressource = die App des SBC, Gewähren = «Multi-Faktor-Authentifizierung erforderlich» bzw. eine Authentifizierungsstärke. Danach neu anmelden |

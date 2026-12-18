@@ -206,3 +206,4 @@ tr:last-child td { border-bottom: none; }
   .field .help { grid-column: 1; }
   .field label { padding-top: 0; }
 }
+.media-cell { white-space: nowrap; }

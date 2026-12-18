@@ -94,7 +94,7 @@ function clock(sec) {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 }
 
-function pill(text, kind) { return el("span", { class: `pill ${kind}`, text }); }
+function pill(text, kind, title) { return el("span", { class: `pill ${kind}`, text, title }); }
 
 function expiryPill(days) {
   if (typeof days !== "number") return "";
@@ -378,6 +378,21 @@ function srtpText(c) {
     .join(" · ") || "–";
 }
 
+// Ton-Prüfung: kommen auf beiden Seiten RTP-Pakete an?
+const MEDIA_SIDES = [["provider", "Provider"], ["teams", "Teams"]];
+function mediaCell(c) {
+  const m = c.media || {};
+  const parts = MEDIA_SIDES.filter(([k]) => m[k]).map(([k, label]) => {
+    const s = m[k];
+    const mos = s.mos ? ` · MOS ${String(s.mos).replace(".", ",")}` : "";
+    const title = `Von ${label} empfangen: ${s.in_packets} Pakete, an ${label} gesendet: ${s.out_packets} Pakete${mos}`;
+    if (s.state === "ok") return pill(`${label} ✓`, "ok", title);
+    if (s.state === "silent") return pill(`kein Ton von ${label}`, "bad", title);
+    return pill(`${label} …`, "neutral", title);
+  });
+  return parts.length ? parts : [document.createTextNode("–")];
+}
+
 async function refreshCalls() {
   let data;
   try { data = await api("GET", "/calls", undefined, { poll: true }); } catch { return; }
@@ -397,6 +412,7 @@ async function refreshCalls() {
     el("td", { text: c.cid_num || "–" }),
     el("td", { text: c.dest || "–" }),
     el("td", {}, pill(c.callstate || "?", c.callstate === "ACTIVE" ? "ok" : "warn")),
+    el("td", { class: "media-cell" }, ...mediaCell(c)),
     el("td", { text: [c.a_codec, c.b_codec].filter(Boolean).join(" / ") || "–" }),
     el("td", { text: srtpText(c) }),
     isAdmin() ? el("td", {}, el("button", {
@@ -482,7 +498,8 @@ function renderHistory() {
       el("td", { text: c.from || "–" }),
       el("td", { text: c.to || "–" }),
       el("td", { text: c.answer > 0 ? clock(c.billsec) : "–" }),
-      el("td", {}, historyResult(c), c.recorded ? pill("aufgezeichnet", "neutral") : null),
+      el("td", {}, historyResult(c), c.recorded ? pill("aufgezeichnet", "neutral") : null,
+        c.audio ? pill(c.audio, "bad") : null),
       el("td", { text: c.codec || "–" }),
     );
   }));

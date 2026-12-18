@@ -48,6 +48,9 @@ pub struct Record {
     /// Gespräch wurde aufgezeichnet
     #[serde(default)]
     pub recorded: bool,
+    /// Ton-Problem während des Gesprächs (leer = keines festgestellt)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub audio: String,
 }
 
 pub struct CdrStore {
@@ -94,7 +97,7 @@ impl CdrStore {
         (count > limit).then(|| serde_json::json!({ "count": count, "limit": limit }))
     }
 
-    pub fn spawn(self: &Arc<Self>, cfg: Config) {
+    pub fn spawn(self: &Arc<Self>, cfg: Config, media: Arc<crate::media::MediaMonitor>) {
         if !self.enabled() {
             tracing::info!("Anrufverlauf ist ausgeschaltet (CDR_RETENTION_DAYS=0)");
             return;
@@ -132,7 +135,7 @@ impl CdrStore {
         let store = Arc::clone(self);
         tokio::spawn(async move {
             loop {
-                if let Err(e) = store.listen(&cfg).await {
+                if let Err(e) = store.listen(&cfg, &media).await {
                     tracing::warn!("Anrufverlauf, Verbindung zu FreeSWITCH: {e}");
                 }
                 tokio::time::sleep(Duration::from_secs(5)).await;
@@ -140,7 +143,11 @@ impl CdrStore {
         });
     }
 
-    async fn listen(&self, cfg: &Config) -> Result<(), crate::esl::EslError> {
+    async fn listen(
+        &self,
+        cfg: &Config,
+        media: &crate::media::MediaMonitor,
+    ) -> Result<(), crate::esl::EslError> {
         let mut conn = Connection::connect(&cfg.esl_addr, &cfg.esl_password).await?;
         conn.send("event plain CHANNEL_HANGUP_COMPLETE").await?;
         loop {
@@ -149,7 +156,8 @@ impl CdrStore {
                 continue;
             }
             let ev = parse_event(&msg.body);
-            if let Some(rec) = record_from_event(&ev) {
+            if let Some(mut rec) = record_from_event(&ev) {
+                rec.audio = media.take_issue(&rec.uuid).await;
                 if let Err(e) = self.append(&rec).await {
                     tracing::warn!("Anrufverlauf schreiben: {e}");
                 }
@@ -333,6 +341,7 @@ pub fn record_from_event(ev: &HashMap<String, String>) -> Option<Record> {
         call_id: g("variable_sip_call_id").to_string(),
         uuid: g("Unique-ID").to_string(),
         recorded: g("variable_sbc_record") == "true",
+        audio: String::new(),
     })
 }
 
@@ -409,6 +418,7 @@ mod tests {
             call_id: String::new(),
             uuid: String::new(),
             recorded: false,
+            audio: String::new(),
         };
         assert!(is_foreign_outbound(&r, "+41"));
         r.to = "0049301234".into();
@@ -444,6 +454,7 @@ mod tests {
             call_id: String::new(),
             uuid: String::new(),
             recorded: false,
+            audio: String::new(),
         };
         let recent = mk(now.timestamp() - 3600);
         let old = mk(now.timestamp() - 40 * 86_400);

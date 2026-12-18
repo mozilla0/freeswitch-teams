@@ -32,6 +32,7 @@ pub struct AppState {
     pub logs: Arc<LogHub>,
     pub cdr: Arc<crate::cdr::CdrStore>,
     pub recorder: Arc<crate::recorder::Uploader>,
+    pub media: Arc<crate::media::MediaMonitor>,
     pub cluster: Option<Arc<crate::cluster::Cluster>>,
     pub entra: Entra,
     /// Laufzeit von FreeSWITCH (Sekunden) beim Anfordern eines Neustarts «elegant».
@@ -697,10 +698,19 @@ pub async fn node_calls(state: &AppState) -> ApiResult<Vec<Value>> {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    Ok(rows
-        .iter()
-        .map(|r| {
-            json!({
+    let mut out = Vec::with_capacity(rows.len());
+    for r in &rows {
+        let media = state
+            .media
+            .call_media(
+                &s(r, "uuid"),
+                &s(r, "name"),
+                &s(r, "b_uuid"),
+                &s(r, "b_name"),
+            )
+            .await;
+        out.push(json!({
+                "media": media,
                 "uuid": s(r, "uuid"),
                 "created_epoch": s(r, "created_epoch").parse::<i64>().unwrap_or(0),
                 "direction": s(r, "direction"),
@@ -713,9 +723,9 @@ pub async fn node_calls(state: &AppState) -> ApiResult<Vec<Value>> {
                 "b_codec": s(r, "b_read_codec"),
                 "a_secure": s(r, "secure"),
                 "b_secure": s(r, "b_secure"),
-            })
-        })
-        .collect())
+        }));
+    }
+    Ok(out)
 }
 
 fn local_node_name(state: &AppState) -> String {
