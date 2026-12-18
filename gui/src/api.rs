@@ -30,6 +30,7 @@ use crate::{
 pub struct AppState {
     pub cfg: Config,
     pub logs: Arc<LogHub>,
+    pub cdr: Arc<crate::cdr::CdrStore>,
     pub entra: Entra,
     /// Laufzeit von FreeSWITCH (Sekunden) beim Anfordern eines Neustarts «elegant».
     /// FreeSWITCH meldet einen vorgemerkten Neustart nicht selbst, darum merkt sich die GUI ihn.
@@ -563,7 +564,12 @@ fn s(v: &Value, key: &str) -> String {
 
 pub async fn calls(State(state): State<Shared>) -> ApiResult<Json<Value>> {
     let cfg = &state.cfg;
-    let raw = esl::api(&cfg.esl_addr, &cfg.esl_password, "show calls as json").await?;
+    let raw = esl::api(
+        &cfg.esl_addr,
+        &cfg.esl_password,
+        "show detailed_calls as json",
+    )
+    .await?;
     let parsed: Value = serde_json::from_str(raw.trim()).unwrap_or(json!({}));
     let rows = parsed
         .get("rows")
@@ -648,6 +654,40 @@ pub async fn action(
 // ---------------------------------------------------------------------------
 // Log
 // ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+pub struct HistoryQuery {
+    days: Option<u32>,
+}
+
+/// Anrufverlauf (Metadaten). Enthält Rufnummern, darum nur für Admins.
+pub async fn history(
+    State(state): State<Shared>,
+    Extension(user): Extension<auth::SessionUser>,
+    Query(q): Query<HistoryQuery>,
+) -> ApiResult<Json<Value>> {
+    if user.role != Role::Admin {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            format!(
+                "Der Anrufverlauf ist nur mit der Rolle {} sichtbar",
+                crate::oidc::ROLE_ADMIN
+            ),
+        ));
+    }
+    let store = &state.cdr;
+    if !store.enabled() {
+        return Ok(Json(
+            json!({ "enabled": false, "retention_days": 0, "calls": [] }),
+        ));
+    }
+    let rows = store.query(q.days.unwrap_or(7), chrono::Utc::now()).await;
+    Ok(Json(json!({
+        "enabled": true,
+        "retention_days": store.retention_days(),
+        "calls": rows,
+    })))
+}
 
 #[derive(Deserialize)]
 pub struct LogQuery {

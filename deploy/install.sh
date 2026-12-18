@@ -107,6 +107,20 @@ info "4/5 Firewall"
 read -r -p "nftables-Regeln jetzt anwenden (scripts/firewall.sh)? [j/N] " yn
 if [ "${yn:-n}" = "j" ]; then scripts/firewall.sh; fi
 
+if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
+  echo
+  echo "Hinweis: ufw ist aktiv und blockt die SBC-Ports unabhängig von nftables. Freigaben (README «Firewall»):"
+  echo "  ufw allow from 52.112.0.0/14 to any port $(get_env TEAMS_TLS_PORT) proto tcp"
+  echo "  ufw allow from 52.120.0.0/14 to any port $(get_env TEAMS_TLS_PORT) proto tcp"
+  for n in $(get_env PROVIDER_ALLOWED_CIDRS | tr ',' ' '); do
+    echo "  ufw allow from $n to any port $(get_env PROVIDER_SIP_PORT)"
+  done
+  echo "  ufw allow $(get_env RTP_START_PORT):$(get_env RTP_END_PORT)/udp"
+  case "$(get_env GUI_BIND)" in
+    172.*) echo "  ufw allow from 172.16.0.0/12 to ${GUI_BIND_IP:-$(get_env GUI_BIND | cut -d: -f1)} port $(get_env GUI_BIND | cut -d: -f2) proto tcp" ;;
+  esac
+fi
+
 info "5/5 Container starten"
 docker compose pull
 docker compose up -d

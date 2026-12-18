@@ -35,6 +35,7 @@
       <nav class="menu" aria-label="Bereiche">
         <button data-tab="overview" class="active">Übersicht</button>
         <button data-tab="calls">Gespräche <span id="calls-badge" class="badge" hidden></span></button>
+        <button data-tab="history" class="admin-only">Verlauf</button>
         <button data-tab="log">Log</button>
         <button data-tab="settings">Einstellungen</button>
       </nav>
@@ -63,8 +64,8 @@
             <dl class="kv">
               <dt>Version</dt><dd id="ov-version">–</dd>
               <dt>Laufzeit</dt><dd id="ov-uptime">–</dd>
-              <dt>Gesprächsbeine</dt><dd id="ov-sessions">–</dd>
-              <dt>Spitze</dt><dd id="ov-peak">–</dd>
+              <dt>Gespräche</dt><dd id="ov-sessions">–</dd>
+              <dt>Höchstwert</dt><dd id="ov-peak">–</dd>
             </dl>
           </div>
           <div class="card">
@@ -131,12 +132,45 @@
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>Beginn</th><th>Dauer</th><th>Richtung</th><th>Von</th><th>Nach</th><th>Zustand</th><th>Codec</th><th>SRTP</th><th class="admin-only"></th></tr>
+                <tr><th>Beginn</th><th>Dauer</th><th>Richtung</th><th>Von</th><th>Nach</th><th>Zustand</th><th>Codec</th><th>Verschlüsselt (SRTP)</th><th class="admin-only"></th></tr>
               </thead>
               <tbody id="calls"></tbody>
             </table>
           </div>
           <p id="calls-empty" class="sub">Keine aktiven Gespräche.</p>
+        </div>
+      </section>
+
+      <!-- Verlauf -->
+      <section id="tab-history" class="tab" hidden>
+        <header class="page-head">
+          <div class="eyebrow">Metadaten</div>
+          <h1>Anrufverlauf</h1>
+        </header>
+        <div class="card">
+          <div class="toolbar">
+            <label>Zeitraum
+              <select id="history-days">
+                <option value="1">Letzte 24 Stunden</option>
+                <option value="7" selected>Letzte 7 Tage</option>
+                <option value="30">Letzte 30 Tage</option>
+              </select>
+            </label>
+            <label>Nummer
+              <input id="history-filter" type="search" placeholder="z. B. +4179" autocomplete="off">
+            </label>
+            <span id="history-count" class="sub"></span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Beginn</th><th>Richtung</th><th>Von</th><th>Nach</th><th>Dauer</th><th>Ergebnis</th><th>Codec</th></tr>
+              </thead>
+              <tbody id="history"></tbody>
+            </table>
+          </div>
+          <p id="history-empty" class="sub">Keine Gespräche im gewählten Zeitraum.</p>
+          <p id="history-note" class="sub small"></p>
         </div>
       </section>
 

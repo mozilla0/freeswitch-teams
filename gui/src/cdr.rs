@@ -1,0 +1,371 @@
+//! Anrufverlauf: speichert die Metadaten beendeter Gespräche (kein Ton, keine Inhalte).
+//!
+//! Hört über den Event Socket auf CHANNEL_HANGUP_COMPLETE und schreibt pro Gespräch
+//! eine JSON-Zeile in `<dir>/JJJJ-MM-TT.jsonl` (UTC). Dateien älter als die
+//! Aufbewahrungsdauer (höchstens 30 Tage) werden täglich gelöscht.
+
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use tokio::{fs, io::AsyncWriteExt, sync::Mutex};
+
+use crate::{config::Config, esl::Connection};
+
+pub const MAX_RETENTION_DAYS: u32 = 30;
+/// Höchstzahl Einträge pro Abfrage
+const MAX_ROWS: usize = 5000;
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Record {
+    /// Beginn (Unix-Sekunden)
+    pub start: i64,
+    /// Angenommen (Unix-Sekunden, 0 = nicht angenommen)
+    pub answer: i64,
+    /// Ende (Unix-Sekunden)
+    pub end: i64,
+    /// Gesprächsdauer ab Annahme in Sekunden
+    pub billsec: i64,
+    /// provider-teams | teams-provider | refer | other
+    pub direction: String,
+    pub from: String,
+    pub to: String,
+    /// FreeSWITCH Hangup-Cause der Gegenseite bzw. des Gesprächs
+    pub cause: String,
+    /// SIP-Status beim Beenden, falls bekannt
+    pub sip_status: String,
+    pub codec: String,
+    /// SIP Call-ID der eingehenden Seite (für Rückfragen beim Provider oder bei Microsoft)
+    pub call_id: String,
+}
+
+pub struct CdrStore {
+    dir: PathBuf,
+    retention_days: u32,
+    write_lock: Mutex<()>,
+}
+
+impl CdrStore {
+    pub fn new(cfg: &Config) -> Arc<Self> {
+        Arc::new(Self {
+            dir: cfg.cdr_dir.clone(),
+            retention_days: cfg.cdr_retention_days.min(MAX_RETENTION_DAYS),
+            write_lock: Mutex::new(()),
+        })
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.retention_days > 0
+    }
+
+    pub fn retention_days(&self) -> u32 {
+        self.retention_days
+    }
+
+    pub fn spawn(self: &Arc<Self>, cfg: Config) {
+        if !self.enabled() {
+            tracing::info!("Anrufverlauf ist ausgeschaltet (CDR_RETENTION_DAYS=0)");
+            return;
+        }
+        tracing::info!(
+            "Anrufverlauf: Metadaten werden {} Tage aufbewahrt",
+            self.retention_days
+        );
+        // Aufräumen beim Start und danach täglich
+        let store = Arc::clone(self);
+        tokio::spawn(async move {
+            loop {
+                if let Err(e) = store.prune(Utc::now()).await {
+                    tracing::warn!("Anrufverlauf aufräumen: {e}");
+                }
+                tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+            }
+        });
+        // Ereignisse von FreeSWITCH
+        let store = Arc::clone(self);
+        tokio::spawn(async move {
+            loop {
+                if let Err(e) = store.listen(&cfg).await {
+                    tracing::warn!("Anrufverlauf, Verbindung zu FreeSWITCH: {e}");
+                }
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+        });
+    }
+
+    async fn listen(&self, cfg: &Config) -> Result<(), crate::esl::EslError> {
+        let mut conn = Connection::connect(&cfg.esl_addr, &cfg.esl_password).await?;
+        conn.send("event plain CHANNEL_HANGUP_COMPLETE").await?;
+        loop {
+            let msg = conn.read_message().await?;
+            if msg.content_type() != "text/event-plain" {
+                continue;
+            }
+            let ev = parse_event(&msg.body);
+            if let Some(rec) = record_from_event(&ev) {
+                if let Err(e) = self.append(&rec).await {
+                    tracing::warn!("Anrufverlauf schreiben: {e}");
+                }
+            }
+        }
+    }
+
+    fn file_for(&self, day: NaiveDate) -> PathBuf {
+        self.dir.join(format!("{}.jsonl", day.format("%Y-%m-%d")))
+    }
+
+    async fn append(&self, rec: &Record) -> std::io::Result<()> {
+        let day = DateTime::from_timestamp(rec.end.max(rec.start), 0)
+            .unwrap_or_else(Utc::now)
+            .date_naive();
+        let mut line = serde_json::to_string(rec).map_err(std::io::Error::other)?;
+        line.push('\n');
+        let _guard = self.write_lock.lock().await;
+        fs::create_dir_all(&self.dir).await?;
+        let path = self.file_for(day);
+        let mut opts = fs::OpenOptions::new();
+        opts.create(true).append(true);
+        #[cfg(unix)]
+        opts.mode(0o600);
+        let mut f = opts.open(&path).await?;
+        f.write_all(line.as_bytes()).await?;
+        Ok(())
+    }
+
+    /// Löscht Tagesdateien, die älter als die Aufbewahrungsdauer sind.
+    async fn prune(&self, now: DateTime<Utc>) -> std::io::Result<()> {
+        let Ok(mut rd) = fs::read_dir(&self.dir).await else {
+            return Ok(());
+        };
+        let oldest = now.date_naive() - chrono::Days::new(u64::from(self.retention_days));
+        while let Some(entry) = rd.next_entry().await? {
+            let name = entry.file_name();
+            let Some(day) = day_of_file(&name.to_string_lossy()) else {
+                continue;
+            };
+            if day < oldest {
+                fs::remove_file(entry.path()).await?;
+                tracing::info!("Anrufverlauf: {} gelöscht", day.format("%d.%m.%Y"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Einträge der letzten `days` Tage, neueste zuerst.
+    pub async fn query(&self, days: u32, now: DateTime<Utc>) -> Vec<Record> {
+        let days = days.clamp(1, self.retention_days.max(1));
+        let mut out = Vec::new();
+        let since = now.timestamp() - i64::from(days) * 86_400;
+        for i in 0..=days {
+            let day = now.date_naive() - chrono::Days::new(u64::from(i));
+            out.extend(read_file(&self.file_for(day)).await);
+        }
+        out.retain(|r| r.start >= since);
+        out.sort_by_key(|r| std::cmp::Reverse(r.start));
+        out.truncate(MAX_ROWS);
+        out
+    }
+}
+
+fn day_of_file(name: &str) -> Option<NaiveDate> {
+    let stem = name.strip_suffix(".jsonl")?;
+    NaiveDate::parse_from_str(stem, "%Y-%m-%d").ok()
+}
+
+async fn read_file(path: &Path) -> Vec<Record> {
+    let Ok(text) = fs::read_to_string(path).await else {
+        return Vec::new();
+    };
+    text.lines()
+        .filter_map(|l| serde_json::from_str::<Record>(l).ok())
+        .collect()
+}
+
+/// Zerlegt ein «text/event-plain»-Ereignis (Werte sind URL-kodiert).
+pub fn parse_event(body: &str) -> HashMap<String, String> {
+    body.lines()
+        .filter_map(|l| l.split_once(": "))
+        .map(|(k, v)| (k.to_string(), url_decode(v)))
+        .collect()
+}
+
+fn url_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' if i + 2 < bytes.len() => match u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                Ok(b) => {
+                    out.push(b);
+                    i += 3;
+                }
+                Err(_) => {
+                    out.push(b'%');
+                    i += 1;
+                }
+            },
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Nur die A-Seite eines Gesprächs (Call-Direction «inbound») wird gespeichert,
+/// sonst stünde jedes Gespräch doppelt im Verlauf.
+pub fn record_from_event(ev: &HashMap<String, String>) -> Option<Record> {
+    let g = |k: &str| ev.get(k).map(String::as_str).unwrap_or("");
+    if g("Event-Name") != "CHANNEL_HANGUP_COMPLETE" || g("Call-Direction") != "inbound" {
+        return None;
+    }
+    let num = |k: &str| g(k).parse::<i64>().unwrap_or(0);
+    let context = g("Caller-Context");
+    let direction = match context {
+        "from-provider" => "provider-teams",
+        "from-teams" => "teams-provider",
+        "refer" => "refer",
+        _ => "other",
+    };
+    let first = |keys: &[&str]| {
+        keys.iter()
+            .map(|k| g(k))
+            .find(|v| !v.is_empty())
+            .unwrap_or("")
+            .to_string()
+    };
+    let from = first(&[
+        "variable_effective_caller_id_number",
+        "Caller-Caller-ID-Number",
+    ]);
+    let to = first(&[
+        "variable_teams_dest",
+        "variable_provider_dest",
+        "Caller-Destination-Number",
+    ]);
+    // Ursache der Gegenseite ist aussagekräftiger (z. B. USER_BUSY statt NORMAL_CLEARING)
+    let cause = first(&[
+        "variable_last_bridge_hangup_cause",
+        "variable_originate_disposition",
+        "Hangup-Cause",
+    ]);
+    Some(Record {
+        start: num("variable_start_epoch"),
+        answer: num("variable_answer_epoch"),
+        end: num("variable_end_epoch"),
+        billsec: num("variable_billsec"),
+        direction: direction.into(),
+        from,
+        to,
+        cause,
+        sip_status: g("variable_sip_term_status").to_string(),
+        codec: first(&["variable_read_codec", "Channel-Read-Codec-Name"]),
+        call_id: g("variable_sip_call_id").to_string(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ev(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn decodes_event_plain() {
+        let body = "Event-Name: CHANNEL_HANGUP_COMPLETE\nCaller-Caller-ID-Number: %2B41791234567\nCaller-Caller-ID-Name: Anna%20Muster\n";
+        let e = parse_event(body);
+        assert_eq!(e["Caller-Caller-ID-Number"], "+41791234567");
+        assert_eq!(e["Caller-Caller-ID-Name"], "Anna Muster");
+        assert_eq!(url_decode("50%"), "50%");
+        assert_eq!(url_decode("%zz"), "%zz");
+    }
+
+    #[test]
+    fn only_a_leg_is_recorded() {
+        let b_leg = ev(&[
+            ("Event-Name", "CHANNEL_HANGUP_COMPLETE"),
+            ("Call-Direction", "outbound"),
+        ]);
+        assert!(record_from_event(&b_leg).is_none());
+    }
+
+    #[test]
+    fn builds_record_from_provider_call() {
+        let a = ev(&[
+            ("Event-Name", "CHANNEL_HANGUP_COMPLETE"),
+            ("Call-Direction", "inbound"),
+            ("Caller-Context", "from-provider"),
+            ("Caller-Caller-ID-Number", "0791234567"),
+            ("variable_effective_caller_id_number", "+41791234567"),
+            ("Caller-Destination-Number", "+41441234560"),
+            ("variable_teams_dest", "+41441234560"),
+            ("variable_start_epoch", "1797590000"),
+            ("variable_answer_epoch", "1797590009"),
+            ("variable_end_epoch", "1797590060"),
+            ("variable_billsec", "51"),
+            ("Hangup-Cause", "NORMAL_CLEARING"),
+            ("variable_read_codec", "PCMA"),
+            ("variable_sip_call_id", "abc@203.0.113.1"),
+        ]);
+        let r = record_from_event(&a).expect("Eintrag");
+        assert_eq!(r.direction, "provider-teams");
+        assert_eq!(r.from, "+41791234567");
+        assert_eq!(r.to, "+41441234560");
+        assert_eq!(r.billsec, 51);
+        assert_eq!(r.cause, "NORMAL_CLEARING");
+        assert_eq!(r.codec, "PCMA");
+    }
+
+    #[tokio::test]
+    async fn append_query_and_prune() {
+        let dir = std::env::temp_dir().join(format!("cdr-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir).await;
+        let store = CdrStore {
+            dir: dir.clone(),
+            retention_days: 30,
+            write_lock: Mutex::new(()),
+        };
+        let now = Utc::now();
+        let mk = |start: i64| Record {
+            start,
+            answer: start,
+            end: start + 10,
+            billsec: 10,
+            direction: "teams-provider".into(),
+            from: "+41441234560".into(),
+            to: "+41791234567".into(),
+            cause: "NORMAL_CLEARING".into(),
+            sip_status: "200".into(),
+            codec: "PCMA".into(),
+            call_id: String::new(),
+        };
+        let recent = mk(now.timestamp() - 3600);
+        let old = mk(now.timestamp() - 40 * 86_400);
+        store.append(&recent).await.unwrap();
+        store.append(&old).await.unwrap();
+
+        let rows = store.query(30, now).await;
+        assert_eq!(rows, vec![recent.clone()]);
+
+        store.prune(now).await.unwrap();
+        let mut left = 0;
+        let mut rd = fs::read_dir(&dir).await.unwrap();
+        while rd.next_entry().await.unwrap().is_some() {
+            left += 1;
+        }
+        assert_eq!(left, 1, "nur die Datei von heute bleibt");
+        let _ = fs::remove_dir_all(&dir).await;
+    }
+}

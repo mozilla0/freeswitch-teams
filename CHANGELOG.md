@@ -2,6 +2,24 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.5.0] – 2026-12-18
+
+### Neu
+
+- Anrufverlauf (Menü «Verlauf», nur Admins): Beginn, Richtung, Nummern, Dauer, Ergebnis und Codec jedes Gesprächs. Gespeichert werden nur Metadaten, keine Inhalte; Aufbewahrung mit `CDR_RETENTION_DAYS` (Standard und Höchstwert 30 Tage, 0 = aus), ältere Einträge werden automatisch gelöscht
+- Einstellungen: ausführliche Erklärung zu jeder Einstellung hinter einem Info-Symbol
+- `install.sh` erkennt eine aktive ufw-Firewall und zeigt die nötigen Freigaben an
+- README: App-Registrierung ohne Skript, Lizenzen, Telefonzentrale mit Ressourcenkonto, Betrieb hinter Pangolin, Abschnitt «Getestet» und weitere Einträge in der Fehlersuche
+
+### Geändert
+
+- Übersicht zeigt aktive Gespräche statt «Gesprächsbeine» (ein Gespräch belegt zwei Sitzungen in FreeSWITCH); Einstellung heisst jetzt «Max. Sitzungen»
+- Gespräche: Verschlüsselung wird je Seite angezeigt (z. B. «Provider nein · Teams ja»)
+
+### Behoben
+
+- Gespräche: Codec und Verschlüsselung blieben leer (FreeSWITCH liefert sie nur über `show detailed_calls`)
+
 ## [0.4.0] – 2026-12-18
 
 ### Neu

@@ -176,6 +176,7 @@ function switchTab(name) {
   history.replaceState(null, "", `#${name}`);
   if (name === "settings") loadSettings();
   if (name === "log") scrollLog();
+  if (name === "history") loadHistory();
   if (name === "version") loadVersion();
 }
 
@@ -231,8 +232,11 @@ async function refreshStatus() {
   if (st.sbc_fqdn) $("#fqdn").textContent = st.sbc_fqdn;
   $("#ov-version").textContent = st.version || "–";
   $("#ov-uptime").textContent = duration(st.uptime_sec);
-  $("#ov-sessions").textContent = `${numCH(st.sessions.active)} von ${numCH(st.sessions.max)}`;
-  $("#ov-peak").textContent = numCH(st.sessions.peak);
+  // FreeSWITCH zählt Sitzungen: Ein Gespräch über den SBC belegt zwei (Provider- und Teams-Seite).
+  const calls = (n) => Math.ceil(n / 2);
+  $("#ov-sessions").textContent = `${numCH(calls(st.sessions.active))} von ${numCH(Math.floor(st.sessions.max / 2))}`;
+  $("#ov-sessions").title = `${numCH(st.sessions.active)} von ${numCH(st.sessions.max)} Sitzungen`;
+  $("#ov-peak").textContent = `${numCH(calls(st.sessions.peak))} gleichzeitig`;
 
   const cert = st.cert;
   if (cert) {
@@ -297,6 +301,15 @@ function callDirection(c) {
   return c.direction || "–";
 }
 
+// Verschlüsselung je Seite: Teams immer mit SRTP, Provider meist ohne
+function srtpText(c) {
+  const side = (ch) => ((ch || "").startsWith("sofia/teams/") ? "Teams" : "Provider");
+  return [[c.a_channel, c.a_secure], [c.b_channel, c.b_secure]]
+    .filter(([ch]) => ch)
+    .map(([ch, sec]) => `${side(ch)} ${sec ? "ja" : "nein"}`)
+    .join(" · ") || "–";
+}
+
 async function refreshCalls() {
   let data;
   try { data = await api("GET", "/calls", undefined, { poll: true }); } catch { return; }
@@ -314,7 +327,7 @@ async function refreshCalls() {
     el("td", { text: c.dest || "–" }),
     el("td", {}, pill(c.callstate || "?", c.callstate === "ACTIVE" ? "ok" : "warn")),
     el("td", { text: [c.a_codec, c.b_codec].filter(Boolean).join(" / ") || "–" }),
-    el("td", { text: `${c.a_secure ? "ja" : "–"} / ${c.b_secure ? "ja" : "–"}` }),
+    el("td", { text: srtpText(c) }),
     isAdmin() ? el("td", {}, el("button", {
       class: "btn danger small-btn", text: "Beenden",
       onclick: async (e) => {
@@ -326,6 +339,82 @@ async function refreshCalls() {
     })) : null,
   )));
 }
+
+// ---------------------------------------------------------------------------
+// Anrufverlauf (nur Admins)
+// ---------------------------------------------------------------------------
+
+const DIRECTIONS = {
+  "provider-teams": "Provider → Teams",
+  "teams-provider": "Teams → Provider",
+  refer: "Weiterleitung",
+  other: "–",
+};
+
+// Häufige Ursachen verständlich anzeigen
+const CAUSES = {
+  NORMAL_CLEARING: ["Beendet", "ok"],
+  SUCCESS: ["Beendet", "ok"],
+  USER_BUSY: ["Besetzt", "warn"],
+  NO_ANSWER: ["Keine Antwort", "warn"],
+  NO_USER_RESPONSE: ["Keine Antwort", "warn"],
+  ORIGINATOR_CANCEL: ["Abgebrochen", "neutral"],
+  CALL_REJECTED: ["Abgelehnt", "warn"],
+  UNALLOCATED_NUMBER: ["Nummer unbekannt", "bad"],
+  NO_ROUTE_DESTINATION: ["Kein Weg zum Ziel", "bad"],
+  NORMAL_TEMPORARY_FAILURE: ["Vorübergehend gestört", "bad"],
+  RECOVERY_ON_TIMER_EXPIRE: ["Zeitüberschreitung", "bad"],
+  GATEWAY_DOWN: ["Gateway nicht erreichbar", "bad"],
+  INCOMPATIBLE_DESTINATION: ["Medien nicht kompatibel", "bad"],
+};
+
+function historyResult(c) {
+  if (c.answer > 0 && (c.cause === "NORMAL_CLEARING" || c.cause === "SUCCESS" || !c.cause)) {
+    return pill("Beantwortet", "ok");
+  }
+  const [text, kind] = CAUSES[c.cause] || [c.cause || "?", "bad"];
+  const p = pill(text, kind);
+  p.title = [c.cause, c.sip_status && `SIP ${c.sip_status}`].filter(Boolean).join(" · ");
+  return p;
+}
+
+let historyRows = [];
+
+async function loadHistory() {
+  const days = $("#history-days").value;
+  let data;
+  try { data = await api("GET", `/history?days=${encodeURIComponent(days)}`); } catch (err) {
+    $("#history-note").textContent = err.message;
+    return;
+  }
+  historyRows = data.calls || [];
+  $("#history-note").textContent = data.enabled
+    ? `Gespeichert werden nur Metadaten (Zeit, Nummern, Dauer, Ergebnis), keine Inhalte. Einträge werden nach ${data.retention_days} Tagen gelöscht.`
+    : "Der Anrufverlauf ist ausgeschaltet (CDR_RETENTION_DAYS=0).";
+  renderHistory();
+}
+
+function renderHistory() {
+  const q = $("#history-filter").value.replace(/\s/g, "");
+  const rows = q ? historyRows.filter((c) => (c.from || "").includes(q) || (c.to || "").includes(q)) : historyRows;
+  $("#history-empty").hidden = rows.length > 0;
+  $("#history-count").textContent = rows.length ? `${numCH(rows.length)} Gespräche` : "";
+  $("#history").replaceChildren(...rows.map((c) => {
+    const start = new Date(c.start * 1000);
+    return el("tr", {},
+      el("td", { text: `${dateCH(start)} ${timeCH(start)}` }),
+      el("td", { text: DIRECTIONS[c.direction] || "–" }),
+      el("td", { text: c.from || "–" }),
+      el("td", { text: c.to || "–" }),
+      el("td", { text: c.answer > 0 ? clock(c.billsec) : "–" }),
+      el("td", {}, historyResult(c)),
+      el("td", { text: c.codec || "–" }),
+    );
+  }));
+}
+
+$("#history-days").addEventListener("change", loadHistory);
+$("#history-filter").addEventListener("input", renderHistory);
 
 // ---------------------------------------------------------------------------
 // Log
@@ -424,10 +513,24 @@ function renderField(f) {
   } else {
     input = el("input", { id, name: f.key, type: f.kind === "number" ? "number" : "text", value: f.value, readonly: ro });
   }
+  const helpId = `help-${f.key}`;
+  const help = el("div", { class: "help", id: helpId, hidden: true, text: f.help });
+  const info = el("button", {
+    type: "button", class: "info-btn", text: "i",
+    "aria-label": `Info zu ${f.label}`, "aria-expanded": "false", "aria-controls": helpId, title: `Info zu ${f.label}`,
+    onclick: () => {
+      help.hidden = !help.hidden;
+      info.setAttribute("aria-expanded", String(!help.hidden));
+    },
+  });
+  if (f.help) input.setAttribute("aria-describedby", helpId);
   return el("div", { class: "field" },
-    el("label", { for: id }, f.label, el("span", { class: "src", text: `(${SOURCE_LABEL[f.source] || f.source})` })),
+    el("div", { class: "field-label" },
+      el("label", { for: id }, f.label, el("span", { class: "src", text: `(${SOURCE_LABEL[f.source] || f.source})` })),
+      f.help ? info : null,
+    ),
     input,
-    el("div", { class: "help", text: f.help }),
+    f.help ? help : null,
   );
 }
 

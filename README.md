@@ -25,11 +25,13 @@ SIP-Provider
 | ![Anmeldung](docs/screenshots/anmeldung.png) | ![Übersicht](docs/screenshots/uebersicht.png) |
 | **Anmeldung** – nur Microsoft Entra ID mit MFA | **Übersicht** – FreeSWITCH, Zertifikate, Aktionen, Gateways, SIP-Profile |
 | ![Gespräche](docs/screenshots/gespraeche.png) | ![Log](docs/screenshots/log.png) |
-| **Gespräche** – aktive Gespräche mit Codec und SRTP, beenden | **Log** – FreeSWITCH-Log live mit Filter |
-| ![Einstellungen](docs/screenshots/einstellungen.png) | ![Version](docs/screenshots/version.png) |
-| **Einstellungen** – Provider, Rufnummern, System | **Version** – Build und Changelog |
+| **Gespräche** – aktive Gespräche mit Codec und Verschlüsselung je Seite, beenden | **Log** – FreeSWITCH-Log live mit Filter |
+| ![Verlauf](docs/screenshots/verlauf.png) | ![Einstellungen](docs/screenshots/einstellungen.png) |
+| **Verlauf** – Metadaten der Gespräche der letzten 30 Tage (nur Admins) | **Einstellungen** – Provider, Rufnummern, System, Erklärung hinter dem Info-Symbol |
+| ![Version](docs/screenshots/version.png) | |
+| **Version** – Build und Changelog | |
 
-Gateways und Gespräche in den Screenshots sind Beispieldaten aus einer Testumgebung.
+Gateways, Gespräche und Verlauf in den Screenshots sind Beispieldaten aus einer Testumgebung.
 
 > **Hinweis:** FreeSWITCH ist kein von Microsoft zertifizierter SBC. Microsoft leistet für Direct Routing mit nicht zertifizierten SBCs keinen Support. Für produktive Kundenumgebungen ist ein zertifizierter SBC die sicherere Wahl.
 
@@ -85,7 +87,7 @@ Selbst bauen statt Images von ghcr.io: `docker compose build` (FreeSWITCH wird a
 | `LOCAL_IP` | leer | Lokale Bind-Adresse. Leer = automatisch |
 | `TEAMS_TLS_PORT` | `5061` | SIP/TLS-Port Richtung Teams |
 | `RTP_START_PORT` / `RTP_END_PORT` | `40000` / `40999` | RTP-Portbereich |
-| `MAX_SESSIONS` | `50` | Höchstzahl Gesprächsbeine (1 Gespräch = 2 Beine) |
+| `MAX_SESSIONS` | `50` | Höchstzahl Sitzungen; ein Gespräch belegt zwei (Provider- und Teams-Seite), 50 = 25 gleichzeitige Gespräche |
 | `DEFAULT_COUNTRY_CODE` | `41` | Für die Umwandlung von `0…` nach `+41…` |
 | `BLOCK_PREMIUM` | `true` | 0900/0901/0906 sperren |
 | `TLS_VERIFY_POLICY` | `out` | Zertifikat von Microsoft prüfen (`none` nur zur Fehlersuche) |
@@ -121,11 +123,20 @@ Die Weboberfläche ist ein eigener Container (`gui`), geschrieben in Rust (axum)
 
 | Bereich | Inhalt |
 |---|---|
-| Übersicht | Version, Laufzeit, Gesprächsbeine, Zertifikate mit Restlaufzeit, Gateways (erreichbar, registriert, Ping, Anrufzähler), SIP-Profile, Aktionen |
-| Gespräche | Aktive Gespräche mit Richtung, Nummern, Dauer, Codec und SRTP-Status; Gespräch beenden |
+| Übersicht | Version, Laufzeit, aktive Gespräche, Zertifikate mit Restlaufzeit, Gateways (erreichbar, registriert, Ping, Anrufzähler), SIP-Profile, Aktionen |
+| Gespräche | Aktive Gespräche mit Richtung, Nummern, Dauer, Codec und Verschlüsselung je Seite; Gespräch beenden |
+| Verlauf | Metadaten beendeter Gespräche (nur Admins), Filter nach Zeitraum und Nummer |
 | Log | FreeSWITCH-Log live, mit Filter, Anhalten und Mitlaufen |
-| Einstellungen | Provider-Zugang, Rufnummernformat, erlaubte Netze, Ländervorwahl, Mehrwertnummern-Sperre, Loglevel, TLS-Prüfung |
+| Einstellungen | Provider-Zugang, Rufnummernformat, erlaubte Netze, Ländervorwahl, Mehrwertnummern-Sperre, Loglevel, TLS-Prüfung – jeweils mit Erklärung hinter dem Info-Symbol |
 | Version | Build-Angaben und Changelog |
+
+### Anrufverlauf
+
+Die Weboberfläche speichert zu jedem beendeten Gespräch die Metadaten: Beginn, Ende, Dauer, Richtung, Nummern, Ergebnis (Hangup-Cause, SIP-Status), Codec und SIP Call-ID. Inhalte oder Ton werden nie aufgezeichnet.
+
+- Ablage: Docker-Volume `sbc-shared`, eine Datei pro Tag (`cdr/JJJJ-MM-TT.jsonl`, nur für den Container-Benutzer lesbar)
+- Aufbewahrung: `CDR_RETENTION_DAYS` in der `.env`, Standard und Höchstwert **30 Tage**, `0` schaltet den Verlauf aus. Ältere Tagesdateien löscht die Weboberfläche automatisch
+- Sichtbar nur für `SBC.Admin`, weil der Verlauf Rufnummern enthält (Personendaten). Gegebenenfalls Mitarbeitende über die Aufbewahrung informieren
 
 ### Anmeldung und Rollen
 
@@ -161,6 +172,15 @@ Das Skript erledigt:
 - Zertifikat als einzige Anmeldeinformation – **kein Client-Secret anlegen**
 - App-Logo aus `assets/entra-app-logo.png`
 
+Ohne Skript im Entra Admin Center (App-Registrierungen):
+
+1. Neue Registrierung, nur dieser Tenant, Plattform «Web», Umleitungs-URIs `<GUI_PUBLIC_URL>/auth/callback` und `<GUI_PUBLIC_URL>/login`
+2. *Zertifikate & Geheimnisse*: `secrets/cert.pem` hochladen, kein Geheimnis anlegen
+3. *Eine API verfügbar machen*: Anwendungs-ID-URI `api://<client-id>` setzen und den Bereich `access` anlegen (Administratoren und Benutzer). Fehlt das, lehnt Entra die Anmeldung mit `invalid_resource` (AADSTS500011) ab
+4. *API-Berechtigungen*: Meine APIs › diese App › `access`, dazu Microsoft Graph `openid` und `profile`, dann Administratorzustimmung erteilen
+5. *App-Rollen*: `SBC.Admin` und `SBC.Reader` (Benutzer/Gruppen)
+6. *Unternehmensanwendungen* › diese App: «Zuweisung erforderlich» einschalten, Benutzer oder Gruppen den Rollen zuweisen
+
 Die ausgegebenen Werte `ENTRA_TENANT_ID` und `ENTRA_CLIENT_ID` in die `.env` übernehmen und `docker compose up -d gui` ausführen. Zusätzlich empfehlenswert: eine Conditional-Access-Richtlinie mit MFA für die App.
 
 ### Zertifikat erneuern
@@ -182,7 +202,8 @@ Die Weboberfläche unterstützt keine Client-Secrets. Steht in der `.env` noch e
 Die Weboberfläche nie direkt ins Internet stellen, sondern über einen Reverse Proxy mit HTTPS (Adresse = `GUI_PUBLIC_URL`). Der Proxy darf Server-Sent Events nicht puffern (Log-Ansicht; bei nginx `proxy_buffering off;`).
 
 - Proxy direkt auf dem Host (Caddy, nginx): Ziel `http://127.0.0.1:8088`
-- Proxy in Docker (z. B. Pangolin/Traefik): `GUI_BIND` auf die IP der Docker-Bridge setzen (z. B. `172.17.0.1:8088`) und im Proxy `http://host.docker.internal:8088` bzw. `http://172.17.0.1:8088` als Ziel verwenden. Die Firewall muss Port 8088 von aussen sperren.
+- Proxy in Docker (z. B. Pangolin/Traefik): `GUI_BIND` auf die IP der Docker-Bridge setzen (z. B. `172.17.0.1:8088`) und im Proxy `http://host.docker.internal:8088` bzw. `http://172.17.0.1:8088` als Ziel verwenden. `127.0.0.1` funktioniert hier nicht, weil der Proxy im eigenen Container läuft. Die Firewall muss Port 8088 von aussen sperren. Ist `ufw` aktiv, den Zugriff aus den Docker-Netzen erlauben: `ufw allow from 172.16.0.0/12 to 172.17.0.1 port 8088 proto tcp`.
+- Pangolin: Der Schalter «TLS aktivieren» der Ressource schaltet HTTPS für die Besucher ein und muss **an** sein; das Ziel selbst bleibt `http`. Ist er aus, gibt es für `https://` keine Route (Traefik antwortet «404 page not found»). Die Authentifizierung von Pangolin ausschalten – die Weboberfläche meldet selbst über Entra ID an.
 
 Zum Testen ohne Proxy: `GUI_PUBLIC_URL=http://localhost:8088`, SSH-Tunnel `ssh -L 8088:127.0.0.1:8088 server`, Umleitungs-URI `http://localhost:8088/auth/callback` in der App-Registrierung ergänzen.
 
@@ -258,6 +279,15 @@ sudo scripts/firewall.sh --remove
 - RTP-Bereich offen (FreeSWITCH nimmt RTP nur für aktive Gespräche an)
 - Event Socket (8021) nie von aussen
 
+Ist auf dem Host zusätzlich `ufw` aktiv, blockt es die SBC-Ports unabhängig von dieser Tabelle. Dann dieselben Freigaben auch dort eintragen (`install.sh` weist darauf hin):
+
+```bash
+ufw allow from 52.112.0.0/14 to any port 5061 proto tcp
+ufw allow from 52.120.0.0/14 to any port 5061 proto tcp
+ufw allow from <Provider-Netz> to any port 5080      # je Netz aus PROVIDER_ALLOWED_CIDRS
+ufw allow 40000:40999/udp
+```
+
 Hat der Anbieter eine eigene Cloud-Firewall (z. B. im Kundenportal der VPS), müssen dort dieselben Ports offen sein. Port 5060 bleibt geschlossen, so laufen die meisten SIP-Scanner ins Leere. Auf Routern davor SIP-ALG ausschalten.
 
 ## Teams einrichten
@@ -276,6 +306,50 @@ Install-Module MicrosoftTeams -Scope CurrentUser
 ```
 
 Das Skript lässt sich mehrfach ausführen und aktualisiert vorhandene Objekte. Ob der SBC verbunden ist, siehst du nach einigen Minuten im Teams Admin Center unter *Sprache › Direct Routing* (SIP-Optionen-Status «Aktiv») oder in der Weboberfläche bei den Gateways `msteams1`–`msteams3`.
+
+### Lizenzen
+
+| Konto | Lizenz |
+|---|---|
+| Benutzer mit oder ohne eigene Nummer, die Anrufe von aussen annehmen oder tätigen | Microsoft 365 (z. B. Business Basic) + **Teams Phone Standard** |
+| Ressourcenkonto einer Telefonzentrale oder Warteschlange | **Teams Phone Resource Account** (kostenlos) |
+
+Ein Calling Plan ist nicht nötig, die Verbindung ins Festnetz läuft über den SBC. Direct Routing kennt keine Registrierung bei Microsoft: In der Weboberfläche steht bei `msteams1`–`msteams3` deshalb «ohne Registrierung», entscheidend ist «erreichbar».
+
+### Benutzer ohne eigene Nummer
+
+Wer nur Anrufe aus einer Zentrale oder Warteschlange annimmt, braucht trotzdem Teams Phone Standard und Enterprise Voice:
+
+```powershell
+Set-CsPhoneNumberAssignment -Identity kollege@example.ch -EnterpriseVoiceEnabled $true
+```
+
+### Telefonzentrale mit eigener Nummer
+
+```powershell
+$aaAppId = "ce933385-9390-45d1-9512-c8d228074e07"   # App-ID «Automatische Telefonzentrale»
+$ra = New-CsOnlineApplicationInstance -UserPrincipalName zentrale@example.ch -ApplicationId $aaAppId -DisplayName "Zentrale"
+Sync-CsOnlineApplicationInstance -ObjectId $ra.ObjectId -ApplicationId $aaAppId
+
+# einige Minuten warten, bis das Konto in Entra ID sichtbar ist, dann Lizenz zuweisen
+Connect-MgGraph -Scopes "User.ReadWrite.All","Organization.Read.All"
+Update-MgUser -UserId zentrale@example.ch -UsageLocation CH
+$sku = Get-MgSubscribedSku | Where-Object SkuPartNumber -eq "PHONESYSTEM_VIRTUALUSER"
+Set-MgUserLicense -UserId zentrale@example.ch -AddLicenses @(@{SkuId = $sku.SkuId}) -RemoveLicenses @()
+
+# nach 5–10 Minuten Nummer und Policy
+Set-CsPhoneNumberAssignment -Identity zentrale@example.ch -PhoneNumber +41441234560 -PhoneNumberType DirectRouting
+Grant-CsOnlineVoiceRoutingPolicy -Identity zentrale@example.ch -PolicyName sip-trunk
+
+# Telefonzentrale, die alle Anrufe an einen Benutzer weiterleitet
+$ziel   = New-CsAutoAttendantCallableEntity -Identity (Get-CsOnlineUser anna@example.ch).Identity -Type User
+$option = New-CsAutoAttendantMenuOption -Action TransferCallToTarget -DtmfResponse Automatic -CallTarget $ziel
+$flow   = New-CsAutoAttendantCallFlow -Name "Standard" -Menu (New-CsAutoAttendantMenu -Name "Standard" -MenuOptions @($option))
+$aa     = New-CsAutoAttendant -Name "Zentrale" -LanguageId "de-DE" -TimeZoneId "W. Europe Standard Time" -DefaultCallFlow $flow
+New-CsOnlineApplicationInstanceAssociation -Identities @($ra.ObjectId) -ConfigurationId $aa.Identity -ConfigurationType AutoAttendant
+```
+
+Begrüssung, Öffnungszeiten und Menü lassen sich danach im Teams Admin Center unter *Sprache › Automatische Telefonzentralen* anpassen.
 
 ## Betrieb
 
@@ -336,6 +410,22 @@ Gesprächsfluss im Überblick:
 | Weboberfläche: AADSTS50011 (Redirect URI) | `GUI_PUBLIC_URL` stimmt nicht mit der Umleitungs-URI in der App-Registrierung überein |
 | Weboberfläche: nach der Anmeldung wieder Login | Seite wird nicht über `https://` aufgerufen (Secure-Cookie) oder `GUI_PUBLIC_URL` falsch |
 | Weboberfläche: Log bleibt leer | Reverse Proxy puffert Server-Sent Events |
+| Weboberfläche: `invalid_resource` (AADSTS500011) | In der App-Registrierung fehlt die Anwendungs-ID-URI `api://<client-id>` oder der Bereich `access` («Eine API verfügbar machen») |
+| Reverse Proxy: «Gateway Timeout» | Proxy erreicht `GUI_BIND` nicht: Bind-Adresse prüfen (`ss -lntp \| grep 8088`), bei `ufw` Docker-Netze freigeben |
+| Reverse Proxy: «404 page not found» | Für den Namen gibt es keine HTTPS-Route; bei Pangolin «TLS aktivieren» der Ressource einschalten |
+| FreeSWITCH-Container startet ständig neu | Log: «Zertifikat nicht lesbar» – SIP/TLS-Zertifikat fehlt oder Pfade in der `.env` falsch (Abschnitt «Zertifikat») |
+| Gateway `provider` registriert, Anrufzähler bleibt 0 | INVITE kommt nicht an: Port `PROVIDER_SIP_PORT` in Cloud-Firewall, `ufw` und `PROVIDER_ALLOWED_CIDRS` prüfen |
+| `Grant-CsOnlineVoiceRoutingPolicy`: «not found» | `teams-setup.ps1` noch nicht ausgeführt |
+
+## Getestet
+
+| Bereich | Stand |
+|---|---|
+| Provider | Schweizer SIP-Trunk mit Registrierung über UDP, Nummern im E.164-Format |
+| Teams | Direct Routing, SIP-OPTIONS zu allen drei Microsoft-Proxys, Anrufe Provider → Teams und Teams → Provider mit SRTP, Telefonzentrale mit Ressourcenkonto |
+| Zertifikat SIP/TLS | Let's Encrypt, übernommen aus Traefik (Pangolin) mit `tls-from-traefik.sh` |
+| Weboberfläche | Anmeldung über Entra ID mit MFA, Rollen Admin und Leser, Betrieb hinter Pangolin |
+| Betrieb | Debian auf einer VPS mit ufw und Cloud-Firewall, Images aus ghcr.io |
 
 ## Bekannte Einschränkungen
 

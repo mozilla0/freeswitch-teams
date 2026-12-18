@@ -19,6 +19,10 @@ pub struct Config {
     pub entra_client_id: String,
     /// PEM mit Zertifikat und privatem Schlüssel
     pub entra_cert_file: PathBuf,
+    /// Verzeichnis für den Anrufverlauf
+    pub cdr_dir: PathBuf,
+    /// Aufbewahrung des Anrufverlaufs in Tagen (0 = aus, höchstens 30)
+    pub cdr_retention_days: u32,
 }
 
 fn var(key: &str) -> Option<String> {
@@ -67,6 +71,15 @@ impl Config {
             }
         }
 
+        let cdr_retention_days = match var("CDR_RETENTION_DAYS") {
+            None => 30,
+            Some(v) => v
+                .parse::<u32>()
+                .ok()
+                .filter(|d| *d <= crate::cdr::MAX_RETENTION_DAYS)
+                .ok_or("CDR_RETENTION_DAYS muss eine Zahl von 0 bis 30 sein")?,
+        };
+
         Ok(Self {
             bind,
             esl_addr: format!(
@@ -92,6 +105,10 @@ impl Config {
             entra_cert_file: var("ENTRA_CERT_FILE")
                 .unwrap_or_else(|| "/run/secrets/entra_cert".into())
                 .into(),
+            cdr_dir: var("CDR_DIR")
+                .unwrap_or_else(|| "/var/lib/freeswitch-teams/cdr".into())
+                .into(),
+            cdr_retention_days,
         })
     }
 }

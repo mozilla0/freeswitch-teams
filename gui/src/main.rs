@@ -6,6 +6,7 @@
 
 mod api;
 mod auth;
+mod cdr;
 mod config;
 mod esl;
 mod logs;
@@ -130,10 +131,14 @@ async fn main() {
     let logs = logs::LogHub::new();
     logs.spawn(cfg.clone());
 
+    let cdr = cdr::CdrStore::new(&cfg);
+    cdr.spawn(cfg.clone());
+
     let bind = cfg.bind;
     let state = Arc::new(api::AppState {
         cfg,
         logs,
+        cdr,
         entra,
         shutdown_requested: Mutex::new(None),
     });
@@ -145,6 +150,7 @@ async fn main() {
         .route("/calls", get(api::calls))
         .route("/calls/{uuid}/hangup", post(api::hangup))
         .route("/actions/{name}", post(api::action))
+        .route("/history", get(api::history))
         .route("/logs", get(api::logs))
         .route("/logs/stream", get(api::logs_stream))
         .route(
