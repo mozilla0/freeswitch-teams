@@ -80,7 +80,9 @@ RUN ldconfig \
  && useradd --system --gid freeswitch --home-dir /var/lib/freeswitch --shell /usr/sbin/nologin freeswitch \
  && mkdir -p /var/lib/freeswitch/db /var/lib/freeswitch/generated /var/lib/freeswitch/tls \
              /var/log/freeswitch /run/freeswitch /usr/local/freeswitch/sounds /usr/local/freeswitch/recordings \
- && chown -R freeswitch:freeswitch /var/lib/freeswitch /var/log/freeswitch /run/freeswitch /usr/local/freeswitch
+ && chown -R freeswitch:freeswitch /var/lib/freeswitch /var/log/freeswitch /run/freeswitch /usr/local/freeswitch \
+ && mkdir -p /var/lib/freeswitch-teams \
+ && chown 10001:10001 /var/lib/freeswitch-teams
 
 COPY conf /etc/freeswitch
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh

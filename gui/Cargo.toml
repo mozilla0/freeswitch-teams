@@ -1,0 +1,30 @@
+[package]
+name = "sbc-gui"
+version = "0.1.0"
+edition = "2021"
+description = "Weboberfläche für den FreeSWITCH-Teams-SBC"
+license = "MIT"
+publish = false
+
+[dependencies]
+argon2 = "0.5"
+axum = "0.8"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+futures-util = "0.3"
+hmac = "0.12"
+quick-xml = { version = "0.37", features = ["serialize"] }
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+subtle = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

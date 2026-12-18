@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SBC – FreeSWITCH Teams</title>
+  <link rel="stylesheet" href="/assets/app.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <!-- Anmeldung -->
+  <main id="login-view" class="login" hidden>
+    <form id="login-form" class="card login-card" autocomplete="on">
+      <h1>SBC-Verwaltung</h1>
+      <p class="muted">FreeSWITCH für Microsoft Teams Direct Routing</p>
+      <label>Benutzername
+        <input name="username" autocomplete="username" required>
+      </label>
+      <label>Passwort
+        <input name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <button type="submit" class="primary">Anmelden</button>
+      <p id="login-error" class="error" role="alert"></p>
+    </form>
+  </main>
+
+  <!-- Anwendung -->
+  <div id="app-view" hidden>
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">◆</span>
+        <div>
+          <div class="title">SBC-Verwaltung</div>
+          <div id="fqdn" class="subtitle"></div>
+        </div>
+      </div>
+      <nav class="tabs" aria-label="Bereiche">
+        <button data-tab="overview" class="active">Übersicht</button>
+        <button data-tab="calls">Gespräche <span id="calls-badge" class="badge" hidden></span></button>
+        <button data-tab="log">Log</button>
+        <button data-tab="settings">Einstellungen</button>
+      </nav>
+      <button id="logout" class="ghost">Abmelden</button>
+    </header>
+
+    <div id="banner" class="banner" hidden></div>
+
+    <!-- Übersicht -->
+    <section id="tab-overview" class="tab">
+      <div class="grid">
+        <div class="card">
+          <h2>FreeSWITCH</h2>
+          <dl class="kv">
+            <dt>Version</dt><dd id="ov-version">–</dd>
+            <dt>Laufzeit</dt><dd id="ov-uptime">–</dd>
+            <dt>Gesprächsbeine</dt><dd id="ov-sessions">–</dd>
+            <dt>Spitze</dt><dd id="ov-peak">–</dd>
+          </dl>
+        </div>
+        <div class="card">
+          <h2>Zertifikat</h2>
+          <dl class="kv">
+            <dt>Name</dt><dd id="ov-cert-subject">–</dd>
+            <dt>Aussteller</dt><dd id="ov-cert-issuer">–</dd>
+            <dt>Gültig bis</dt><dd id="ov-cert-until">–</dd>
+          </dl>
+        </div>
+        <div class="card">
+          <h2>Aktionen</h2>
+          <div class="actions">
+            <button data-action="register-provider">Provider neu registrieren</button>
+            <button data-action="reloadxml">Dialplan neu laden</button>
+            <button data-action="siptrace-on">SIP-Trace ein</button>
+            <button data-action="siptrace-off">SIP-Trace aus</button>
+            <button data-action="restart-teams" data-confirm="Profil «teams» neu starten? Laufende Teams-Gespräche werden getrennt.">Profil Teams neu starten</button>
+            <button data-action="restart-provider" data-confirm="Profil «provider» neu starten? Laufende Gespräche zum Provider werden getrennt.">Profil Provider neu starten</button>
+          </div>
+          <p id="action-result" class="muted small"></p>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Gateways</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Name</th><th>Profil</th><th>Ziel</th><th>Erreichbar</th><th>Registrierung</th><th>Ping</th><th>Anrufe ein/aus</th><th>Fehlgeschlagen ein/aus</th></tr>
+            </thead>
+            <tbody id="gateways"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>SIP-Profile</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Profil</th><th>Adresse</th><th>Zustand</th></tr></thead>
+            <tbody id="profiles"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Gespräche -->
+    <section id="tab-calls" class="tab" hidden>
+      <div class="card">
+        <h2>Aktive Gespräche</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Beginn</th><th>Dauer</th><th>Richtung</th><th>Von</th><th>Nach</th><th>Zustand</th><th>Codec</th><th>SRTP</th><th></th></tr>
+            </thead>
+            <tbody id="calls"></tbody>
+          </table>
+        </div>
+        <p id="calls-empty" class="muted">Keine aktiven Gespräche.</p>
+      </div>
+    </section>
+
+    <!-- Log -->
+    <section id="tab-log" class="tab" hidden>
+      <div class="card log-card">
+        <div class="log-toolbar">
+          <h2>Log</h2>
+          <input id="log-filter" type="search" placeholder="Filtern …" aria-label="Log filtern">
+          <label class="check"><input id="log-pause" type="checkbox"> Anhalten</label>
+          <label class="check"><input id="log-follow" type="checkbox" checked> Mitlaufen</label>
+          <button id="log-clear" class="ghost">Leeren</button>
+          <span id="log-state" class="muted small"></span>
+        </div>
+        <pre id="log" class="log" tabindex="0"></pre>
+      </div>
+    </section>
+
+    <!-- Einstellungen -->
+    <section id="tab-settings" class="tab" hidden>
+      <form id="settings-form" class="card">
+        <h2>Einstellungen</h2>
+        <p class="muted">
+          Werte aus der Weboberfläche haben Vorrang vor der <code>.env</code>. Sie werden erst wirksam,
+          wenn FreeSWITCH neu startet («Übernehmen»). FQDN, Ports und Zertifikat werden in der <code>.env</code> verwaltet.
+        </p>
+        <div id="settings-fields"></div>
+        <div class="form-actions">
+          <button type="submit" class="primary">Speichern</button>
+          <button type="button" id="apply-graceful">Übernehmen, sobald keine Gespräche laufen</button>
+          <button type="button" id="apply-now" class="danger">Sofort übernehmen</button>
+          <button type="button" id="settings-reset" class="ghost">Auf .env zurücksetzen</button>
+        </div>
+        <p id="settings-result" class="small" role="status"></p>
+      </form>
+    </section>
+  </div>
+</body>
+</html>

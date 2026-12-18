@@ -18,6 +18,8 @@ services:
       # Zertifikate (z. B. certbot); ganzes Verzeichnis wegen der Symlinks in live/
       - ${TLS_HOST_DIR:-/etc/letsencrypt}:${TLS_HOST_DIR:-/etc/letsencrypt}:ro
       - freeswitch-data:/var/lib/freeswitch/db
+      # Gemeinsam mit der Weboberfläche: Einstellungen und Zertifikats-Info
+      - sbc-shared:/var/lib/freeswitch-teams
     ulimits:
       nofile:
         soft: 65536
@@ -29,5 +31,27 @@ services:
         max-size: "20m"
         max-file: "5"
 
+  # Weboberfläche (Rust). Lauscht standardmässig nur auf 127.0.0.1:8088 –
+  # von aussen über einen Reverse Proxy mit HTTPS (z. B. Pangolin, Traefik, Caddy) erreichbar machen.
+  gui:
+    build:
+      context: gui
+    image: freeswitch-teams-gui:latest
+    container_name: freeswitch-teams-gui
+    # Host-Netz, damit der Event Socket auf 127.0.0.1:8021 erreichbar ist
+    network_mode: host
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - sbc-shared:/var/lib/freeswitch-teams
+    depends_on:
+      - freeswitch
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 volumes:
   freeswitch-data:
+  sbc-shared:

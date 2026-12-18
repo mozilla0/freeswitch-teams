@@ -1,20 +1,20 @@
 <!--
-  Profil «peoplefone»: SIP-Trunk mit Registrierung
+  Profil «provider»: SIP-Trunk eines beliebigen Providers mit Registrierung
   - Gateway-Daten (Benutzer, Passwort, Server) kommen aus der .env
   - Medien unverschlüsselt (RTP), SIP wahlweise über UDP, TCP oder TLS
-  - eingehend nur von den Netzen in PF_ALLOWED_CIDRS (ACL «peoplefone»)
+  - eingehend nur von den Netzen in PROVIDER_ALLOWED_CIDRS (ACL «provider»)
 -->
-<profile name="peoplefone">
+<profile name="provider">
   <aliases/>
 
   <gateways>
-    <X-PRE-PROCESS cmd="include" data="/var/lib/freeswitch/generated/peoplefone-gateway.xml"/>
+    <X-PRE-PROCESS cmd="include" data="/var/lib/freeswitch/generated/provider-gateway.xml"/>
   </gateways>
 
   <domains/>
 
   <settings>
-    <param name="context" value="from-peoplefone"/>
+    <param name="context" value="from-provider"/>
     <param name="dialplan" value="XML"/>
     <param name="user-agent-string" value="$${user_agent}"/>
     <param name="debug" value="0"/>
@@ -27,17 +27,17 @@
     <param name="ext-sip-ip" value="$${public_ip}"/>
     <param name="ext-rtp-ip" value="$${public_ip}"/>
     <param name="local-network-acl" value="localnet.auto"/>
-    <param name="sip-port" value="$${pf_sip_port}"/>
+    <param name="sip-port" value="$${provider_sip_port}"/>
 
-    <!-- TLS, falls PF_TRANSPORT=tls -->
+    <!-- TLS, falls PROVIDER_TRANSPORT=tls -->
     <param name="tls" value="true"/>
-    <param name="tls-sip-port" value="$${pf_tls_port}"/>
+    <param name="tls-sip-port" value="$${provider_tls_port}"/>
     <param name="tls-cert-dir" value="$${tls_dir}"/>
     <param name="tls-version" value="tlsv1.2,tlsv1.3"/>
     <param name="tls-verify-policy" value="none"/>
 
     <!-- Zugriff: Anrufe vom Provider ohne Challenge, aber nur aus erlaubten Netzen -->
-    <param name="apply-inbound-acl" value="peoplefone"/>
+    <param name="apply-inbound-acl" value="provider"/>
     <param name="auth-calls" value="false"/>
     <param name="disable-register" value="true"/>
     <param name="accept-blind-reg" value="false"/>
@@ -45,8 +45,8 @@
     <param name="manage-presence" value="false"/>
 
     <!-- Medien -->
-    <param name="inbound-codec-prefs" value="$${pf_codecs}"/>
-    <param name="outbound-codec-prefs" value="$${pf_codecs}"/>
+    <param name="inbound-codec-prefs" value="$${provider_codecs}"/>
+    <param name="outbound-codec-prefs" value="$${provider_codecs}"/>
     <param name="inbound-codec-negotiation" value="generous"/>
     <param name="inbound-late-negotiation" value="true"/>
     <param name="rtp-timer-name" value="soft"/>

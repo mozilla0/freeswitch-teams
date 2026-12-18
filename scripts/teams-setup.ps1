@@ -28,11 +28,11 @@ param(
 
     [int]$MaxConcurrentSessions = 25,
 
-    [string]$PstnUsage = 'peoplefone',
+    [string]$PstnUsage = 'sip-trunk',
 
-    [string]$VoiceRouteName = 'peoplefone-alle',
+    [string]$VoiceRouteName = 'sip-trunk-alle',
 
-    [string]$VoiceRoutingPolicyName = 'peoplefone',
+    [string]$VoiceRoutingPolicyName = 'sip-trunk',
 
     # Erstellt den Wählplan «CH» (0... -> +41..., 00... -> +..., Kurznummern unverändert)
     [switch]$CreateDialPlan,

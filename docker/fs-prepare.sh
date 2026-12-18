@@ -7,6 +7,14 @@ set -eu
 GEN_DIR=/var/lib/freeswitch/generated
 TLS_DIR=/var/lib/freeswitch/tls
 TPL_DIR=/etc/freeswitch/templates
+# Gemeinsames Verzeichnis mit der Weboberfläche
+SHARED_DIR=/var/lib/freeswitch-teams
+SETTINGS_FILE="$SHARED_DIR/settings.env"
+
+# Diese Werte dürfen über die Weboberfläche überschrieben werden
+GUI_KEYS="PROVIDER_PROXY PROVIDER_USERNAME PROVIDER_PASSWORD PROVIDER_REALM PROVIDER_TRANSPORT
+          PROVIDER_NUMBER_FORMAT PROVIDER_CALLER_ID_IN_FROM PROVIDER_ALLOWED_CIDRS
+          DEFAULT_COUNTRY_CODE BLOCK_PREMIUM MAX_SESSIONS LOG_LEVEL TLS_VERIFY_POLICY"
 
 fail() { echo "FEHLER: $*" >&2; exit 1; }
 
@@ -53,38 +61,71 @@ prepare_tls() {
   chown freeswitch:freeswitch "$TLS_DIR/agent.pem" "$TLS_DIR/cafile.pem"
   chmod 0600 "$TLS_DIR/agent.pem"
   chmod 0644 "$TLS_DIR/cafile.pem"
+
+  # Kurzinfo zum Zertifikat für die Weboberfläche
+  if [ -d "$SHARED_DIR" ]; then
+    subject="$(openssl x509 -in "$tmp/leaf.pem" -noout -subject -nameopt RFC2253 | sed 's/^subject=//' | sed 's/["\\]//g')"
+    not_after="$(openssl x509 -in "$tmp/leaf.pem" -noout -enddate -dateopt iso_8601 | sed 's/^notAfter=//')"
+    issuer="$(openssl x509 -in "$tmp/leaf.pem" -noout -issuer -nameopt RFC2253 | sed 's/^issuer=//' | sed 's/["\\]//g')"
+    printf '{"subject":"%s","issuer":"%s","not_after":"%s"}\n' "$subject" "$issuer" "$not_after" > "$SHARED_DIR/cert-info.json"
+    chmod 0644 "$SHARED_DIR/cert-info.json"
+  fi
   rm -rf "$tmp"
 }
 
+# Einstellungen aus der Weboberfläche laden (Format: KEY=Base64-Wert).
+# Sie haben Vorrang vor der .env. Unbekannte Schlüssel werden ignoriert.
+load_settings() {
+  [ -f "$SETTINGS_FILE" ] || return 0
+  echo "Lade Einstellungen aus der Weboberfläche ($SETTINGS_FILE)"
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|'#'*) continue ;; esac
+    key="${line%%=*}"
+    val_b64="${line#*=}"
+    case " $(echo $GUI_KEYS) " in
+      *" $key "*) ;;
+      *) echo "WARNUNG: Unbekannter Schlüssel in $SETTINGS_FILE ignoriert: $key" >&2; continue ;;
+    esac
+    if ! val="$(printf '%s' "$val_b64" | base64 -d 2>/dev/null)"; then
+      echo "WARNUNG: Ungültiger Wert für $key in $SETTINGS_FILE ignoriert" >&2
+      continue
+    fi
+    export "$key=$val"
+  done < "$SETTINGS_FILE"
+}
+
 render_config() {
+  load_settings
+
   # Pflichtwerte
   : "${SBC_FQDN:?SBC_FQDN ist nicht gesetzt}"
-  : "${PF_USERNAME:?PF_USERNAME ist nicht gesetzt}"
-  : "${PF_PASSWORD:?PF_PASSWORD ist nicht gesetzt}"
+  : "${PROVIDER_PROXY:?PROVIDER_PROXY ist nicht gesetzt}"
+  : "${PROVIDER_USERNAME:?PROVIDER_USERNAME ist nicht gesetzt}"
+  : "${PROVIDER_PASSWORD:?PROVIDER_PASSWORD ist nicht gesetzt}"
   : "${ESL_PASSWORD:?ESL_PASSWORD ist nicht gesetzt}"
 
   # Standardwerte
   export LOCAL_IP="${LOCAL_IP:-}"
   export PUBLIC_IP="${PUBLIC_IP:-}"
   export TEAMS_TLS_PORT="${TEAMS_TLS_PORT:-5061}"
-  export PF_SIP_PORT="${PF_SIP_PORT:-5080}"
-  export PF_TLS_PORT="${PF_TLS_PORT:-5081}"
+  export PROVIDER_SIP_PORT="${PROVIDER_SIP_PORT:-5080}"
+  export PROVIDER_TLS_PORT="${PROVIDER_TLS_PORT:-5081}"
   export RTP_START_PORT="${RTP_START_PORT:-40000}"
   export RTP_END_PORT="${RTP_END_PORT:-40999}"
-  export PF_REALM="${PF_REALM:-sip.peoplefone.ch}"
-  export PF_PROXY="${PF_PROXY:-sip.peoplefone.ch}"
-  export PF_TRANSPORT="${PF_TRANSPORT:-udp}"
-  export PF_CALLER_ID_IN_FROM="${PF_CALLER_ID_IN_FROM:-true}"
-  export PF_NUMBER_FORMAT="${PF_NUMBER_FORMAT:-plus}"
-  export PF_ALLOWED_CIDRS="${PF_ALLOWED_CIDRS:-}"
+  # Realm leer = Hostname aus PROVIDER_PROXY (ohne Port)
+  export PROVIDER_REALM="${PROVIDER_REALM:-$(echo "$PROVIDER_PROXY" | sed -e 's/^sips\{0,1\}://' -e 's/:[0-9]*$//')}"
+  export PROVIDER_TRANSPORT="${PROVIDER_TRANSPORT:-udp}"
+  export PROVIDER_CALLER_ID_IN_FROM="${PROVIDER_CALLER_ID_IN_FROM:-true}"
+  export PROVIDER_NUMBER_FORMAT="${PROVIDER_NUMBER_FORMAT:-plus}"
+  export PROVIDER_ALLOWED_CIDRS="${PROVIDER_ALLOWED_CIDRS:-}"
   export DEFAULT_COUNTRY_CODE="${DEFAULT_COUNTRY_CODE:-41}"
   export TLS_VERIFY_POLICY="${TLS_VERIFY_POLICY:-out}"
   export LOG_LEVEL="${LOG_LEVEL:-info}"
   export MAX_SESSIONS="${MAX_SESSIONS:-50}"
   export BLOCK_PREMIUM="${BLOCK_PREMIUM:-true}"
 
-  case "$PF_TRANSPORT" in udp|tcp|tls) ;; *) fail "PF_TRANSPORT muss udp, tcp oder tls sein" ;; esac
-  case "$PF_NUMBER_FORMAT" in plus|digits|00|national) ;; *) fail "PF_NUMBER_FORMAT muss plus, digits, 00 oder national sein" ;; esac
+  case "$PROVIDER_TRANSPORT" in udp|tcp|tls) ;; *) fail "PROVIDER_TRANSPORT muss udp, tcp oder tls sein" ;; esac
+  case "$PROVIDER_NUMBER_FORMAT" in plus|digits|00|national) ;; *) fail "PROVIDER_NUMBER_FORMAT muss plus, digits, 00 oder national sein" ;; esac
   case "$TLS_VERIFY_POLICY" in none|out|in|all) ;; *) fail "TLS_VERIFY_POLICY muss none, out, in oder all sein" ;; esac
 
   # IP-Adressen: leer = automatisch
@@ -104,35 +145,35 @@ render_config() {
 
   # Werte für XML escapen
   X_SBC_FQDN="$(xml_escape "$SBC_FQDN")"
-  X_PF_USERNAME="$(xml_escape "$PF_USERNAME")"
-  X_PF_PASSWORD="$(xml_escape "$PF_PASSWORD")"
-  X_PF_REALM="$(xml_escape "$PF_REALM")"
-  X_PF_PROXY="$(xml_escape "$PF_PROXY")"
+  X_PROVIDER_USERNAME="$(xml_escape "$PROVIDER_USERNAME")"
+  X_PROVIDER_PASSWORD="$(xml_escape "$PROVIDER_PASSWORD")"
+  X_PROVIDER_REALM="$(xml_escape "$PROVIDER_REALM")"
+  X_PROVIDER_PROXY="$(xml_escape "$PROVIDER_PROXY")"
   X_ESL_PASSWORD="$(xml_escape "$ESL_PASSWORD")"
-  export X_SBC_FQDN X_PF_USERNAME X_PF_PASSWORD X_PF_REALM X_PF_PROXY X_ESL_PASSWORD
+  export X_SBC_FQDN X_PROVIDER_USERNAME X_PROVIDER_PASSWORD X_PROVIDER_REALM X_PROVIDER_PROXY X_ESL_PASSWORD
 
-  # Zulässige peoplefone-Netze als ACL-Knoten
-  if [ -n "$PF_ALLOWED_CIDRS" ]; then
-    PF_ACL_DEFAULT=deny
-    PF_ACL_NODES=""
-    for cidr in $(echo "$PF_ALLOWED_CIDRS" | tr ',' ' '); do
-      echo "$cidr" | grep -Eq '^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$' || fail "Ungültiges Netz in PF_ALLOWED_CIDRS: $cidr"
+  # Zulässige Provider-Netze als ACL-Knoten
+  if [ -n "$PROVIDER_ALLOWED_CIDRS" ]; then
+    PROVIDER_ACL_DEFAULT=deny
+    PROVIDER_ACL_NODES=""
+    for cidr in $(echo "$PROVIDER_ALLOWED_CIDRS" | tr ',' ' '); do
+      echo "$cidr" | grep -Eq '^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$' || fail "Ungültiges Netz in PROVIDER_ALLOWED_CIDRS: $cidr"
       case "$cidr" in */*) ;; *) cidr="$cidr/32" ;; esac
-      PF_ACL_NODES="$PF_ACL_NODES      <node type=\"allow\" cidr=\"$cidr\"/>
+      PROVIDER_ACL_NODES="$PROVIDER_ACL_NODES      <node type=\"allow\" cidr=\"$cidr\"/>
 "
     done
   else
-    echo "WARNUNG: PF_ALLOWED_CIDRS ist leer – eingehende Anrufe auf dem peoplefone-Profil werden von jeder IP angenommen." >&2
-    PF_ACL_DEFAULT=allow
-    PF_ACL_NODES=""
+    echo "WARNUNG: PROVIDER_ALLOWED_CIDRS ist leer – eingehende Anrufe auf dem Provider-Profil werden von jeder IP angenommen." >&2
+    PROVIDER_ACL_DEFAULT=allow
+    PROVIDER_ACL_NODES=""
   fi
-  export PF_ACL_DEFAULT PF_ACL_NODES
+  export PROVIDER_ACL_DEFAULT PROVIDER_ACL_NODES
 
-  vars='${X_SBC_FQDN} ${LOCAL_IP_VALUE} ${PUBLIC_IP_VALUE} ${TEAMS_TLS_PORT} ${PF_SIP_PORT} ${PF_TLS_PORT}
-        ${RTP_START_PORT} ${RTP_END_PORT} ${X_PF_USERNAME} ${X_PF_PASSWORD} ${X_PF_REALM} ${X_PF_PROXY}
-        ${PF_TRANSPORT} ${PF_CALLER_ID_IN_FROM} ${PF_NUMBER_FORMAT} ${DEFAULT_COUNTRY_CODE}
-        ${TLS_VERIFY_POLICY} ${LOG_LEVEL} ${MAX_SESSIONS} ${X_ESL_PASSWORD} ${PF_ACL_DEFAULT}
-        ${PF_ACL_NODES} ${BLOCK_PREMIUM}'
+  vars='${X_SBC_FQDN} ${LOCAL_IP_VALUE} ${PUBLIC_IP_VALUE} ${TEAMS_TLS_PORT} ${PROVIDER_SIP_PORT} ${PROVIDER_TLS_PORT}
+        ${RTP_START_PORT} ${RTP_END_PORT} ${X_PROVIDER_USERNAME} ${X_PROVIDER_PASSWORD} ${X_PROVIDER_REALM} ${X_PROVIDER_PROXY}
+        ${PROVIDER_TRANSPORT} ${PROVIDER_CALLER_ID_IN_FROM} ${PROVIDER_NUMBER_FORMAT} ${DEFAULT_COUNTRY_CODE}
+        ${TLS_VERIFY_POLICY} ${LOG_LEVEL} ${MAX_SESSIONS} ${X_ESL_PASSWORD} ${PROVIDER_ACL_DEFAULT}
+        ${PROVIDER_ACL_NODES} ${BLOCK_PREMIUM}'
 
   umask 027
   for tpl in "$TPL_DIR"/*.tpl; do

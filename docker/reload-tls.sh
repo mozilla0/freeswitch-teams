@@ -23,5 +23,5 @@ while :; do
 done
 
 fs_cli -x 'sofia profile teams restart'
-fs_cli -x 'sofia profile peoplefone restart'
+fs_cli -x 'sofia profile provider restart'
 echo "Zertifikat übernommen."

@@ -3,10 +3,10 @@
     <!-- Microsoft Teams Direct Routing (SIP-Proxys) -->
     <list name="msteams" default="deny">
       <node type="allow" cidr="52.112.0.0/14"/>
-      <node type="allow" cidr="52.122.0.0/15"/>
+      <node type="allow" cidr="52.120.0.0/14"/>
     </list>
 
-    <!-- peoplefone, aus PF_ALLOWED_CIDRS erzeugt -->
-    <X-PRE-PROCESS cmd="include" data="/var/lib/freeswitch/generated/acl-peoplefone.xml"/>
+    <!-- SIP-Provider, aus PROVIDER_ALLOWED_CIDRS erzeugt -->
+    <X-PRE-PROCESS cmd="include" data="/var/lib/freeswitch/generated/acl-provider.xml"/>
   </network-lists>
 </configuration>

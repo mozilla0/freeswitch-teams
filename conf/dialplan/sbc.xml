@@ -1,12 +1,12 @@
 <include>
   <!--
     =====================================================================
-    peoplefone -> Teams
+    Provider -> Teams
     Zielnummer und Absender werden ins E.164-Format (+41...) gebracht,
     so wie Teams die Nummern der Benutzer (LineURI) kennt.
     =====================================================================
   -->
-  <context name="from-peoplefone">
+  <context name="from-provider">
 
     <extension name="init" continue="true">
       <condition>
@@ -69,7 +69,7 @@
     <!-- An Teams übergeben, bei Ausfall nächster Microsoft-Proxy -->
     <extension name="to-teams">
       <condition field="${teams_dest}" expression="^\+\d+$">
-        <action application="log" data="INFO peoplefone -> Teams: ${caller_id_number} (an Teams: ${effective_caller_id_number}) -> ${teams_dest}"/>
+        <action application="log" data="INFO Provider -> Teams: ${caller_id_number} (an Teams: ${effective_caller_id_number}) -> ${teams_dest}"/>
         <action application="bridge" data="{rtp_secure_media=mandatory:$${srtp_suite},sip_cid_type=none,originate_timeout=60,media_timeout=300000,media_hold_timeout=1800000}sofia/gateway/msteams1/${teams_dest}|sofia/gateway/msteams2/${teams_dest}|sofia/gateway/msteams3/${teams_dest}"/>
         <action application="log" data="WARNING Teams nicht erreichbar oder Anruf abgelehnt: ${originate_disposition}"/>
         <action application="hangup" data="${originate_disposition}"/>
@@ -78,7 +78,7 @@
 
     <extension name="unknown-destination">
       <condition>
-        <action application="log" data="WARNING Unbekannte Zielnummer von peoplefone: ${destination_number}"/>
+        <action application="log" data="WARNING Unbekannte Zielnummer vom Provider: ${destination_number}"/>
         <action application="respond" data="404"/>
       </condition>
     </extension>
@@ -86,9 +86,9 @@
 
   <!--
     =====================================================================
-    Teams -> peoplefone
-    Teams liefert normalerweise E.164 (+41...). Das Format für peoplefone
-    steuert PF_NUMBER_FORMAT: plus (+41...), digits (41...), 00 (0041...)
+    Teams -> Provider
+    Teams liefert normalerweise E.164 (+41...). Das Format für den Provider
+    steuert PROVIDER_NUMBER_FORMAT: plus (+41...), digits (41...), 00 (0041...)
     oder national (0..., Ausland 00...).
     =====================================================================
   -->
@@ -117,87 +117,87 @@
     <!-- Kurznummern (Notruf 112/117/118/144, 1xx-Dienste) unverändert weitergeben -->
     <extension name="dest-short" continue="true">
       <condition field="destination_number" expression="^(1\d{2,5})$">
-        <action application="set" data="pf_dest=$1" inline="true"/>
+        <action application="set" data="provider_dest=$1" inline="true"/>
       </condition>
     </extension>
 
     <!-- Zielnummer formatieren -->
     <extension name="dest-plus" continue="true">
-      <condition field="${pf_number_format}" expression="^plus$"/>
+      <condition field="${provider_number_format}" expression="^plus$"/>
       <condition field="destination_number" expression="^\+([1-9]\d{6,14})$">
-        <action application="set" data="pf_dest=+$1" inline="true"/>
+        <action application="set" data="provider_dest=+$1" inline="true"/>
       </condition>
     </extension>
     <extension name="dest-digits" continue="true">
-      <condition field="${pf_number_format}" expression="^digits$"/>
+      <condition field="${provider_number_format}" expression="^digits$"/>
       <condition field="destination_number" expression="^\+([1-9]\d{6,14})$">
-        <action application="set" data="pf_dest=$1" inline="true"/>
+        <action application="set" data="provider_dest=$1" inline="true"/>
       </condition>
     </extension>
     <extension name="dest-00" continue="true">
-      <condition field="${pf_number_format}" expression="^00$"/>
+      <condition field="${provider_number_format}" expression="^00$"/>
       <condition field="destination_number" expression="^\+([1-9]\d{6,14})$">
-        <action application="set" data="pf_dest=00$1" inline="true"/>
+        <action application="set" data="provider_dest=00$1" inline="true"/>
       </condition>
     </extension>
     <extension name="dest-national-domestic" continue="true">
-      <condition field="${pf_number_format}" expression="^national$"/>
+      <condition field="${provider_number_format}" expression="^national$"/>
       <condition field="destination_number" expression="^\+$${default_country_code}([1-9]\d{8})$">
-        <action application="set" data="pf_dest=0$1" inline="true"/>
+        <action application="set" data="provider_dest=0$1" inline="true"/>
       </condition>
     </extension>
     <extension name="dest-national-foreign" continue="true">
-      <condition field="${pf_number_format}" expression="^national$"/>
+      <condition field="${provider_number_format}" expression="^national$"/>
       <condition field="destination_number" expression="^\+((?!$${default_country_code})[1-9]\d{6,14})$">
-        <action application="set" data="pf_dest=00$1" inline="true"/>
+        <action application="set" data="provider_dest=00$1" inline="true"/>
       </condition>
     </extension>
     <!-- Falls der Teams-Wählplan nicht normalisiert: nationale Nummern unverändert -->
     <extension name="dest-raw" continue="true">
-      <condition field="${pf_dest}" expression="^$"/>
+      <condition field="${provider_dest}" expression="^$"/>
       <condition field="destination_number" expression="^(0\d{6,15})$">
-        <action application="set" data="pf_dest=$1" inline="true"/>
+        <action application="set" data="provider_dest=$1" inline="true"/>
       </condition>
     </extension>
 
     <!-- Absender (Nummer des Teams-Benutzers) im selben Format -->
     <extension name="cid-plus" continue="true">
-      <condition field="${pf_number_format}" expression="^plus$"/>
+      <condition field="${provider_number_format}" expression="^plus$"/>
       <condition field="caller_id_number" expression="^\+([1-9]\d{6,14})$">
         <action application="set" data="effective_caller_id_number=+$1" inline="true"/>
       </condition>
     </extension>
     <extension name="cid-digits" continue="true">
-      <condition field="${pf_number_format}" expression="^digits$"/>
+      <condition field="${provider_number_format}" expression="^digits$"/>
       <condition field="caller_id_number" expression="^\+([1-9]\d{6,14})$">
         <action application="set" data="effective_caller_id_number=$1" inline="true"/>
       </condition>
     </extension>
     <extension name="cid-00" continue="true">
-      <condition field="${pf_number_format}" expression="^00$"/>
+      <condition field="${provider_number_format}" expression="^00$"/>
       <condition field="caller_id_number" expression="^\+([1-9]\d{6,14})$">
         <action application="set" data="effective_caller_id_number=00$1" inline="true"/>
       </condition>
     </extension>
     <extension name="cid-national-domestic" continue="true">
-      <condition field="${pf_number_format}" expression="^national$"/>
+      <condition field="${provider_number_format}" expression="^national$"/>
       <condition field="caller_id_number" expression="^\+$${default_country_code}([1-9]\d{8})$">
         <action application="set" data="effective_caller_id_number=0$1" inline="true"/>
       </condition>
     </extension>
     <extension name="cid-national-foreign" continue="true">
-      <condition field="${pf_number_format}" expression="^national$"/>
+      <condition field="${provider_number_format}" expression="^national$"/>
       <condition field="caller_id_number" expression="^\+((?!$${default_country_code})[1-9]\d{6,14})$">
         <action application="set" data="effective_caller_id_number=00$1" inline="true"/>
       </condition>
     </extension>
 
-    <!-- An peoplefone übergeben -->
-    <extension name="to-peoplefone">
-      <condition field="${pf_dest}" expression="^\+?\d+$">
-        <action application="log" data="INFO Teams -> peoplefone: ${caller_id_number} (an peoplefone: ${effective_caller_id_number}) -> ${pf_dest}"/>
-        <action application="bridge" data="{sip_cid_type=pid,originate_timeout=90,media_timeout=300000,media_hold_timeout=1800000}[force_transfer_context=refer,rtp_secure_media=forbidden]sofia/gateway/peoplefone/${pf_dest}"/>
-        <action application="log" data="WARNING peoplefone nicht erreichbar oder Anruf abgelehnt: ${originate_disposition}"/>
+    <!-- An den Provider übergeben -->
+    <extension name="to-provider">
+      <condition field="${provider_dest}" expression="^\+?\d+$">
+        <action application="log" data="INFO Teams -> Provider: ${caller_id_number} (an Provider: ${effective_caller_id_number}) -> ${provider_dest}"/>
+        <action application="bridge" data="{sip_cid_type=pid,originate_timeout=90,media_timeout=300000,media_hold_timeout=1800000}[force_transfer_context=refer,rtp_secure_media=forbidden]sofia/gateway/provider/${provider_dest}"/>
+        <action application="log" data="WARNING Provider nicht erreichbar oder Anruf abgelehnt: ${originate_disposition}"/>
         <action application="hangup" data="${originate_disposition}"/>
       </condition>
     </extension>
@@ -214,7 +214,7 @@
     =====================================================================
     Weiterleitung aus Teams (REFER)
     Teams schickt beim Weiterleiten ein REFER. FreeSWITCH übergibt das
-    Gesprächsbein auf der peoplefone-Seite an diesen Kontext; sip_refer_to
+    Gesprächsbein auf der Provider-Seite an diesen Kontext; sip_refer_to
     enthält das Ziel (immer bei Microsoft, inkl. x-m/x-t-Parametern).
     Es wird ein neuer Anruf genau an diese URI aufgebaut, Referred-By
     wird automatisch mitgeschickt.
