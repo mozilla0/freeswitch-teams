@@ -562,6 +562,8 @@ mod tests {
             dir: dir.clone(),
             retention_days: 30,
             write_lock: Mutex::new(()),
+            pending: Mutex::new(Vec::new()),
+            b_legs: Mutex::new(HashMap::new()),
         };
         let now = Utc::now();
         let mk = |start: i64| Record {
@@ -598,6 +600,71 @@ mod tests {
             left += 1;
         }
         assert_eq!(left, 1, "nur die Datei von heute bleibt");
+        let _ = fs::remove_dir_all(&dir).await;
+    }
+
+    #[tokio::test]
+    async fn merges_b_leg() {
+        let dir = std::env::temp_dir().join(format!("cdr-merge-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir).await;
+        let store = CdrStore {
+            dir: dir.clone(),
+            retention_days: 30,
+            write_lock: Mutex::new(()),
+            pending: Mutex::new(Vec::new()),
+            b_legs: Mutex::new(HashMap::new()),
+        };
+        let a: HashMap<String, String> = [
+            ("Event-Name", "CHANNEL_HANGUP_COMPLETE"),
+            ("Call-Direction", "inbound"),
+            ("Unique-ID", "aaa"),
+            ("Caller-Context", "from-provider"),
+            ("variable_sofia_profile_name", "provider"),
+            ("variable_sip_hangup_disposition", "recv_bye"),
+            ("variable_rtp_audio_in_packet_count", "500"),
+            ("variable_rtp_audio_in_mos", "4.40"),
+            ("variable_start_epoch", &Utc::now().timestamp().to_string()),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        let b: HashMap<String, String> = [
+            ("Event-Name", "CHANNEL_HANGUP_COMPLETE"),
+            ("Call-Direction", "outbound"),
+            ("variable_originator", "aaa"),
+            ("variable_sofia_profile_name", "teams"),
+            ("variable_sip_gateway_name", "msteams2"),
+            ("variable_rtp_secure_media_confirmed", "true"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        assert!(b_leg_from_event(&a).is_none());
+        let rec = record_from_event(&a).unwrap();
+        assert_eq!(rec.hangup_by, "recv_bye");
+        let al = rec.a.clone().unwrap();
+        assert_eq!(
+            (al.side.as_str(), al.rx_packets, al.mos),
+            ("provider", 500, 4.4)
+        );
+        store
+            .pending
+            .lock()
+            .await
+            .push((rec, std::time::Instant::now()));
+        let (k, leg) = b_leg_from_event(&b).unwrap();
+        store
+            .b_legs
+            .lock()
+            .await
+            .insert(k, (leg, std::time::Instant::now()));
+        store.flush(true).await;
+        let got = store.query(1, Utc::now()).await;
+        let bl = got[0].b.clone().unwrap();
+        assert_eq!(
+            (bl.side.as_str(), bl.gateway.as_str(), bl.srtp),
+            ("teams", "msteams2", true)
+        );
         let _ = fs::remove_dir_all(&dir).await;
     }
 }
