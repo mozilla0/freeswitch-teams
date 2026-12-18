@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Teams SBC">
+  <rect width="64" height="64" rx="14" fill="#20262F"/>
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="#3A4552" stroke-width="1.5"/>
+  <path d="M32 9.5 L49.5 16.5 V30.5 C49.5 41.5 42 49.8 32 54.5 C22 49.8 14.5 41.5 14.5 30.5 V16.5 Z"
+        fill="none" stroke="#F2C14E" stroke-width="3.2" stroke-linejoin="round"/>
+  <path d="M20.5 32 C24.5 32 25.5 26 29 26 C32.5 26 31.5 38 35 38 C38.5 38 39.5 32 43.5 32"
+        fill="none" stroke="#9BB7D4" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="20.5" cy="32" r="3.2" fill="#9BB7D4"/>
+  <circle cx="43.5" cy="32" r="3.2" fill="#F2C14E"/>
+</svg>

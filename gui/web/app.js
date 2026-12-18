@@ -22,31 +22,55 @@ function el(tag, attrs = {}, ...children) {
 }
 
 class ApiError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  constructor(status, message, reauth = false) { super(message); this.status = status; this.reauth = reauth; }
 }
 
-async function api(method, path, body) {
+let me = null;
+
+async function api(method, path, body, { poll = false, base = "/api" } = {}) {
   const opts = { method, credentials: "same-origin", headers: { "X-Requested-With": "sbc-gui" } };
+  if (poll) opts.headers["X-SBC-Poll"] = "1";
   if (body !== undefined) {
     opts.headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(body);
   }
-  const res = await fetch("/api" + path, opts);
-  if (res.status === 401 && path !== "/login") {
-    showLogin();
-    throw new ApiError(401, "Nicht angemeldet");
-  }
+  const res = await fetch(base + path, opts);
   let data = null;
   if (res.status !== 204) {
     try { data = await res.json(); } catch { data = null; }
   }
-  if (!res.ok) throw new ApiError(res.status, (data && data.error) || `Fehler ${res.status}`);
+  if (!res.ok) {
+    let msg = (data && data.error) || `Fehler ${res.status}`;
+    const reauth = msg.startsWith("REAUTH:");
+    if (reauth) {
+      msg = msg.replace(/^REAUTH:\s*/, "");
+      showReauth(msg);
+    } else if (res.status === 401) {
+      showLogin();
+    }
+    throw new ApiError(res.status, msg, reauth);
+  }
   return data;
 }
 
 // ---------------------------------------------------------------------------
-// Formatierung
+// Formatierung (Schweizer Format)
 // ---------------------------------------------------------------------------
+
+const pad = (n) => String(n).padStart(2, "0");
+
+function dateCH(d) {
+  if (!(d instanceof Date) || isNaN(d)) return "–";
+  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
+}
+
+function timeCH(d) {
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function numCH(n) {
+  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, "'");
+}
 
 function duration(sec) {
   sec = Math.max(0, Math.floor(sec));
@@ -61,11 +85,16 @@ function duration(sec) {
 function clock(sec) {
   sec = Math.max(0, Math.floor(sec));
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
-  const pad = (n) => String(n).padStart(2, "0");
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 }
 
 function pill(text, kind) { return el("span", { class: `pill ${kind}`, text }); }
+
+function expiryPill(days) {
+  if (typeof days !== "number") return "";
+  const kind = days <= 14 ? "bad" : days <= 30 ? "warn" : "ok";
+  return pill(days < 0 ? "abgelaufen" : `noch ${numCH(days)} Tage`, kind);
+}
 
 function gatewayReachable(g) {
   return g.status === "UP" ? pill("erreichbar", "ok") : pill(g.status === "DOWN" ? "nicht erreichbar" : g.status || "?", "bad");
@@ -79,29 +108,46 @@ function gatewayRegistration(g) {
   return pill(s || "?", "bad");
 }
 
+const isAdmin = () => me && me.role === "admin";
+
 // ---------------------------------------------------------------------------
 // Anmeldung
 // ---------------------------------------------------------------------------
 
 let timers = [];
 let logSource = null;
+let reauthActive = false;
 
 function showLogin() {
   timers.forEach(clearInterval);
   timers = [];
   if (logSource) { logSource.close(); logSource = null; }
+  me = null;
   $("#app-view").hidden = true;
   $("#login-view").hidden = false;
-  $("#login-form input[name=username]").focus();
+  const err = new URLSearchParams(location.search).get("login_error");
+  $("#login-error").textContent = err || "";
+  if (location.pathname !== "/login") history.replaceState(null, "", "/login");
+}
+
+function showReauth(msg) {
+  reauthActive = true;
+  setBanner(msg, true, { label: "Neu anmelden", run: () => { location.href = "/auth/login?reauth=1"; } });
 }
 
 async function showApp() {
   $("#login-view").hidden = true;
   $("#app-view").hidden = false;
-  try {
-    const me = await api("GET", "/me");
-    $("#fqdn").textContent = me.sbc_fqdn || "";
-  } catch { /* egal */ }
+  if (location.pathname !== "/") history.replaceState(null, "", "/" + location.hash);
+
+  $("#user-name").textContent = me.name || me.upn;
+  $("#user-name").title = me.upn;
+  $("#user-role").textContent = isAdmin() ? "SBC.Admin" : "SBC.Reader (nur lesen)";
+  $("#version-link").textContent = `Version ${me.version}`;
+  if (me.sbc_fqdn) $("#fqdn").textContent = me.sbc_fqdn;
+  $$(".admin-only").forEach((n) => { n.hidden = !isAdmin(); });
+  $("#readonly-hint").hidden = isAdmin();
+
   switchTab(location.hash.replace("#", "") || "overview");
   refreshStatus();
   refreshCalls();
@@ -110,42 +156,31 @@ async function showApp() {
   startLog();
 }
 
-$("#login-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const form = e.target;
-  const btn = form.querySelector("button");
-  btn.disabled = true;
-  $("#login-error").textContent = "";
+$("#logout").addEventListener("click", async () => {
   try {
-    await api("POST", "/login", { username: form.username.value, password: form.password.value });
-    form.password.value = "";
-    showApp();
-  } catch (err) {
-    $("#login-error").textContent = err.message;
-  } finally {
-    btn.disabled = false;
+    const r = await api("POST", "/logout", undefined, { base: "/auth" });
+    location.href = r.logout_url || "/login";
+  } catch {
+    location.href = "/login";
   }
 });
 
-$("#logout").addEventListener("click", async () => {
-  try { await api("POST", "/logout"); } catch { /* egal */ }
-  showLogin();
-});
-
 // ---------------------------------------------------------------------------
-// Tabs
+// Bereiche
 // ---------------------------------------------------------------------------
 
 function switchTab(name) {
   if (!$(`#tab-${name}`)) name = "overview";
-  $$(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  $$(".menu button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
   $$(".tab").forEach((t) => { t.hidden = t.id !== `tab-${name}`; });
   history.replaceState(null, "", `#${name}`);
   if (name === "settings") loadSettings();
   if (name === "log") scrollLog();
+  if (name === "version") loadVersion();
 }
 
-$$(".tabs button").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+$$(".menu button").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+$("#version-link").addEventListener("click", (e) => { e.preventDefault(); switchTab("version"); });
 
 // ---------------------------------------------------------------------------
 // Übersicht
@@ -154,8 +189,8 @@ $$(".tabs button").forEach((b) => b.addEventListener("click", () => switchTab(b.
 function setBanner(text, bad = false, action = null) {
   const b = $("#banner");
   b.hidden = !text;
-  b.replaceChildren(text || "");
-  if (action) b.append(" ", el("button", { class: "ghost", text: action.label, onclick: action.run }));
+  b.replaceChildren(el("span", { text: text || "" }));
+  if (action) b.append(el("button", { class: "btn secondary small-btn", text: action.label, onclick: action.run }));
   b.classList.toggle("bad", bad);
 }
 
@@ -165,30 +200,30 @@ async function cancelShutdown() {
     const btn = $("#cancel-shutdown");
     if (btn) btn.remove();
   } catch (err) {
-    alert(err.message);
+    if (!err.reauth) alert(err.message);
   }
   refreshStatus();
 }
 
-let lastStatusOk = true;
-
 async function refreshStatus() {
   let st;
   try {
-    st = await api("GET", "/status");
+    st = await api("GET", "/status", undefined, { poll: true });
   } catch (err) {
-    if (err.status === 401) return;
-    lastStatusOk = false;
-    setBanner(`FreeSWITCH nicht erreichbar: ${err.message}`, true);
+    if (err.status !== 401) setBanner(`FreeSWITCH nicht erreichbar: ${err.message}`, true);
     return;
   }
-  lastStatusOk = true;
 
-  if (st.shutdown_pending) {
+  const entraDays = st.entra_cert ? st.entra_cert.days_left : null;
+  if (reauthActive) {
+    // Hinweis zur erneuten Anmeldung stehen lassen
+  } else if (st.shutdown_pending) {
     setBanner("Neustart vorgemerkt: FreeSWITCH startet neu, sobald gerade kein Gespräch läuft.", false,
-      { label: "Neustart abbrechen", run: cancelShutdown });
+      isAdmin() ? { label: "Neustart abbrechen", run: cancelShutdown } : null);
   } else if (st.settings_pending) {
     setBanner("Geänderte Einstellungen sind gespeichert, aber noch nicht übernommen (Einstellungen › Übernehmen).");
+  } else if (typeof entraDays === "number" && entraDays <= 30) {
+    setBanner(`Das Zertifikat der App bei Entra ID läuft in ${entraDays} Tagen ab. Siehe README «Zertifikat erneuern».`, entraDays <= 14);
   } else {
     setBanner("");
   }
@@ -196,21 +231,23 @@ async function refreshStatus() {
   if (st.sbc_fqdn) $("#fqdn").textContent = st.sbc_fqdn;
   $("#ov-version").textContent = st.version || "–";
   $("#ov-uptime").textContent = duration(st.uptime_sec);
-  $("#ov-sessions").textContent = `${st.sessions.active} von ${st.sessions.max}`;
-  $("#ov-peak").textContent = String(st.sessions.peak);
+  $("#ov-sessions").textContent = `${numCH(st.sessions.active)} von ${numCH(st.sessions.max)}`;
+  $("#ov-peak").textContent = numCH(st.sessions.peak);
 
   const cert = st.cert;
   if (cert) {
     $("#ov-cert-subject").textContent = cert.subject;
     $("#ov-cert-issuer").textContent = cert.issuer;
-    const until = $("#ov-cert-until");
-    until.replaceChildren(cert.not_after + " ");
-    if (typeof cert.days_left === "number") {
-      const kind = cert.days_left < 7 ? "bad" : cert.days_left < 21 ? "warn" : "ok";
-      until.append(pill(cert.days_left < 0 ? "abgelaufen" : `noch ${cert.days_left} Tage`, kind));
-    }
+    const d = new Date(cert.not_after.replace(" ", "T"));
+    $("#ov-cert-until").replaceChildren(dateCH(d) + " ", expiryPill(cert.days_left));
   } else {
     $("#ov-cert-subject").textContent = "Keine Angaben";
+  }
+
+  if (st.entra_cert) {
+    $("#ov-entra-subject").textContent = st.entra_cert.subject;
+    $("#ov-entra-sha1").textContent = st.entra_cert.sha1;
+    $("#ov-entra-until").replaceChildren(dateCH(new Date(st.entra_cert.not_after * 1000)) + " ", expiryPill(entraDays));
   }
 
   const gw = $("#gateways");
@@ -221,13 +258,12 @@ async function refreshStatus() {
     el("td", {}, gatewayReachable(g)),
     el("td", {}, gatewayRegistration(g)),
     el("td", { text: g.ping_ms != null ? `${g.ping_ms.toFixed(0)} ms` : "–" }),
-    el("td", { text: `${g.calls_in} / ${g.calls_out}` }),
-    el("td", { text: `${g.failed_in} / ${g.failed_out}` }),
+    el("td", { text: `${numCH(g.calls_in)} / ${numCH(g.calls_out)}` }),
+    el("td", { text: `${numCH(g.failed_in)} / ${numCH(g.failed_out)}` }),
   )));
   if (!st.gateways.length) gw.replaceChildren(el("tr", {}, el("td", { colspan: 8, class: "muted", text: "Keine Gateways" })));
 
-  const pr = $("#profiles");
-  pr.replaceChildren(...st.profiles.map((p) => el("tr", {},
+  $("#profiles").replaceChildren(...st.profiles.map((p) => el("tr", {},
     el("td", { text: p.name }),
     el("td", { class: "muted", text: p.data }),
     el("td", {}, pill(p.state, p.state.startsWith("RUNNING") ? "ok" : "bad")),
@@ -261,15 +297,9 @@ function callDirection(c) {
   return c.direction || "–";
 }
 
-function srtp(c) {
-  const a = c.a_secure ? "🔒" : "–";
-  const b = c.b_secure ? "🔒" : "–";
-  return `${a} / ${b}`;
-}
-
 async function refreshCalls() {
   let data;
-  try { data = await api("GET", "/calls"); } catch { return; }
+  try { data = await api("GET", "/calls", undefined, { poll: true }); } catch { return; }
   const calls = data.calls || [];
   const badge = $("#calls-badge");
   badge.hidden = calls.length === 0;
@@ -277,23 +307,23 @@ async function refreshCalls() {
   $("#calls-empty").hidden = calls.length > 0;
   const now = Date.now() / 1000;
   $("#calls").replaceChildren(...calls.map((c) => el("tr", {},
-    el("td", { text: c.created_epoch ? new Date(c.created_epoch * 1000).toLocaleTimeString("de-CH") : "–" }),
+    el("td", { text: c.created_epoch ? timeCH(new Date(c.created_epoch * 1000)) : "–" }),
     el("td", { text: c.created_epoch ? clock(now - c.created_epoch) : "–" }),
     el("td", { text: callDirection(c) }),
     el("td", { text: c.cid_num || "–" }),
     el("td", { text: c.dest || "–" }),
     el("td", {}, pill(c.callstate || "?", c.callstate === "ACTIVE" ? "ok" : "warn")),
     el("td", { text: [c.a_codec, c.b_codec].filter(Boolean).join(" / ") || "–" }),
-    el("td", { text: srtp(c) }),
-    el("td", {}, el("button", {
-      class: "danger", text: "Beenden",
+    el("td", { text: `${c.a_secure ? "ja" : "–"} / ${c.b_secure ? "ja" : "–"}` }),
+    isAdmin() ? el("td", {}, el("button", {
+      class: "btn danger small-btn", text: "Beenden",
       onclick: async (e) => {
         if (!confirm(`Gespräch ${c.cid_num || ""} → ${c.dest || ""} beenden?`)) return;
         e.target.disabled = true;
-        try { await api("POST", `/calls/${c.uuid}/hangup`); } catch (err) { alert(err.message); }
+        try { await api("POST", `/calls/${c.uuid}/hangup`); } catch (err) { if (!err.reauth) alert(err.message); }
         refreshCalls();
       },
-    })),
+    })) : null,
   )));
 }
 
@@ -334,7 +364,7 @@ function scrollLog() {
 async function startLog() {
   $("#log").replaceChildren();
   try {
-    const data = await api("GET", "/logs?limit=500");
+    const data = await api("GET", "/logs?limit=500", undefined, { poll: true });
     data.lines.forEach(appendLog);
     scrollLog();
   } catch { /* egal */ }
@@ -370,13 +400,12 @@ function settingsResult(text, ok) {
 async function loadSettings() {
   let data;
   try { data = await api("GET", "/settings"); } catch (err) { settingsResult(err.message, false); return; }
-  const container = $("#settings-fields");
   const groups = new Map();
   for (const f of data.fields) {
     if (!groups.has(f.group)) groups.set(f.group, []);
     groups.get(f.group).push(f);
   }
-  container.replaceChildren(...[...groups].map(([name, fields]) => el("fieldset", { class: "group" },
+  $("#settings-fields").replaceChildren(...[...groups].map(([name, fields]) => el("fieldset", { class: "group" },
     el("legend", { text: name }),
     ...fields.map(renderField),
   )));
@@ -384,18 +413,19 @@ async function loadSettings() {
 
 function renderField(f) {
   const id = `set-${f.key}`;
+  const ro = !isAdmin();
   let input;
   if (f.kind === "select") {
-    input = el("select", { id, name: f.key },
+    input = el("select", { id, name: f.key, disabled: ro },
       ...f.options.map((o) => el("option", { value: o, text: o, selected: o === f.value })));
   } else if (f.kind === "password") {
-    input = el("input", { id, name: f.key, type: "password", autocomplete: "new-password",
+    input = el("input", { id, name: f.key, type: "password", autocomplete: "new-password", readonly: ro,
       placeholder: f.is_set ? "•••••••• (gesetzt)" : "nicht gesetzt" });
   } else {
-    input = el("input", { id, name: f.key, type: f.kind === "number" ? "number" : "text", value: f.value });
+    input = el("input", { id, name: f.key, type: f.kind === "number" ? "number" : "text", value: f.value, readonly: ro });
   }
   return el("div", { class: "field" },
-    el("label", { for: id }, f.label, el("span", { class: "src muted", text: `(${SOURCE_LABEL[f.source] || f.source})` })),
+    el("label", { for: id }, f.label, el("span", { class: "src", text: `(${SOURCE_LABEL[f.source] || f.source})` })),
     input,
     el("div", { class: "help", text: f.help }),
   );
@@ -403,6 +433,7 @@ function renderField(f) {
 
 $("#settings-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (!isAdmin()) return;
   const values = {};
   for (const input of $$("#settings-fields [name]")) values[input.name] = input.value;
   try {
@@ -434,7 +465,7 @@ async function applySettings(mode) {
 
 function offerCancel() {
   if ($("#cancel-shutdown")) return;
-  const btn = el("button", { id: "cancel-shutdown", text: "Neustart abbrechen",
+  const btn = el("button", { type: "button", id: "cancel-shutdown", class: "btn secondary", text: "Neustart abbrechen",
     onclick: async () => { await cancelShutdown(); settingsResult("Neustart abgebrochen.", true); } });
   $(".form-actions").append(btn);
 }
@@ -453,12 +484,33 @@ $("#settings-reset").addEventListener("click", async () => {
 });
 
 // ---------------------------------------------------------------------------
+// Version
+// ---------------------------------------------------------------------------
+
+// Text mit `Code` in Knoten umwandeln (ohne innerHTML)
+function inlineCode(text) {
+  return text.split("`").map((part, i) => (i % 2 === 1 ? el("code", { text: part }) : document.createTextNode(part)));
+}
+
+async function loadVersion() {
+  let v;
+  try { v = await api("GET", "/version"); } catch { return; }
+  const build = [`Version ${v.version}`, `Commit ${v.commit}`];
+  if (v.build_date) build.push(`Build ${v.build_date}`);
+  $("#build-info").textContent = build.join(" · ");
+  $("#changelog").replaceChildren(...v.releases.map((r) => el("div", { class: "card release" },
+    el("h2", {}, r.version, el("span", { class: "date", text: r.date ? dateCH(new Date(r.date)) : "" })),
+    ...r.sections.flatMap((s) => [el("h3", { text: s.title }), el("ul", {}, ...s.items.map((i) => el("li", {}, ...inlineCode(i))))]),
+  )));
+}
+
+// ---------------------------------------------------------------------------
 // Start
 // ---------------------------------------------------------------------------
 
 (async () => {
   try {
-    await api("GET", "/me");
+    me = await api("GET", "/me");
     showApp();
   } catch {
     showLogin();

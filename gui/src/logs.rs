@@ -16,7 +16,10 @@ pub struct LogHub {
 impl LogHub {
     pub fn new() -> Arc<Self> {
         let (tx, _) = broadcast::channel(512);
-        Arc::new(Self { tx, buffer: Mutex::new(VecDeque::with_capacity(BUFFER_LINES)) })
+        Arc::new(Self {
+            tx,
+            buffer: Mutex::new(VecDeque::with_capacity(BUFFER_LINES)),
+        })
     }
 
     pub async fn recent(&self, limit: usize) -> Vec<String> {
@@ -52,7 +55,11 @@ impl LogHub {
     async fn run(&self, cfg: &Config) -> Result<(), crate::esl::EslError> {
         let mut conn = Connection::connect(&cfg.esl_addr, &cfg.esl_password).await?;
         conn.send(&format!("log {}", cfg.log_level)).await?;
-        self.push(format!("--- Verbindung zu FreeSWITCH hergestellt (Loglevel {}) ---", cfg.log_level)).await;
+        self.push(format!(
+            "--- Verbindung zu FreeSWITCH hergestellt (Loglevel {}) ---",
+            cfg.log_level
+        ))
+        .await;
         loop {
             let msg = conn.read_message().await?;
             if msg.content_type() != "log/data" {

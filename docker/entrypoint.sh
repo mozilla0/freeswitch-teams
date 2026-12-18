@@ -6,6 +6,12 @@ if [ "$#" -gt 0 ]; then
   exec "$@"
 fi
 
+# Arbeitsverzeichnisse anlegen (bei read_only liegen sie auf tmpfs)
+mkdir -p /var/lib/freeswitch/work/storage /var/lib/freeswitch/work/cache /var/lib/freeswitch/work/recordings \
+         /run/freeswitch /var/log/freeswitch
+chown freeswitch:freeswitch /var/lib/freeswitch/work /var/lib/freeswitch/work/storage /var/lib/freeswitch/work/cache \
+      /var/lib/freeswitch/work/recordings /run/freeswitch /var/log/freeswitch
+
 /usr/local/bin/fs-prepare.sh all
 
 echo "Starte FreeSWITCH für $SBC_FQDN"
@@ -17,6 +23,6 @@ exec /usr/local/freeswitch/bin/freeswitch \
   -log /var/log/freeswitch \
   -db /var/lib/freeswitch/db \
   -run /run/freeswitch \
-  -storage /var/lib/freeswitch/storage \
-  -cache /var/lib/freeswitch/cache \
-  -recordings /var/lib/freeswitch/recordings
+  -storage /var/lib/freeswitch/work/storage \
+  -cache /var/lib/freeswitch/work/cache \
+  -recordings /var/lib/freeswitch/work/recordings

@@ -1,0 +1,54 @@
+# Changelog
+
+Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
+
+## [0.3.0] – 2026-12-18
+
+### Neu
+
+- Anmeldung an der Weboberfläche ausschliesslich über Microsoft Entra ID (OpenID Connect mit PKCE, Nonce und State)
+- MFA ist Pflicht und wird über den Claim `amr` im Zugriffstoken des eigenen API-Scopes `access` geprüft
+- App-Rollen `SBC.Admin` (alles) und `SBC.Reader` (nur lesen)
+- Änderungen nur mit Anmeldung, die höchstens 30 Minuten alt ist, sonst erneute Anmeldung
+- Abmelden mit Abmeldung bei Entra ID
+- Ablaufwarnung für das Zertifikat der App (ab 30 Tagen, ab 14 Tagen rot) und tägliche Warnung im Log
+- Versionsseite mit diesem Changelog in der Weboberfläche
+- Logo und neues dunkles Design mit Seitenleiste, Schrift Sora lokal eingebunden
+- Skripte `gui-cert.sh` (Zertifikat erzeugen) und `entra-app.ps1` (App-Registrierung)
+- `deploy/install.sh` (Erstinstallation) und `deploy/ops.sh` (status, update mit automatischem Rücksprung, rollback, backup, log)
+- GitHub Action: Prüfungen (fmt, clippy, Tests, shellcheck, XML) und Images auf ghcr.io
+- Screenshots im README
+
+### Geändert
+
+- Die Weboberfläche meldet sich bei Entra ID nur mit Zertifikat an (private_key_jwt); ein Client-Secret wird abgewiesen
+- Sitzung als `__Host-`-Cookie, höchstens 8 Stunden, endet nach 60 Minuten Inaktivität
+- Container gehärtet: `read_only`, `no-new-privileges`, Capabilities entzogen; Weboberfläche im distroless-Image als Benutzer 10001
+- Zertifikat der Weboberfläche als Docker-Secret (`secrets/entra.pem`)
+- Images werden von ghcr.io bezogen (`IMAGE_TAG`), lokales Bauen bleibt möglich
+
+### Sicherheit
+
+- Passwort-Anmeldung entfernt (`GUI_USER`, `GUI_PASSWORD_HASH` entfallen)
+
+## [0.2.0] – 2026-12-18
+
+### Neu
+
+- Weboberfläche in Rust: Übersicht mit Gateways, Profilen und Zertifikat, aktive Gespräche mit Beenden, Live-Log, Einstellungen
+- Einstellungen aus der Weboberfläche werden beim Neustart von FreeSWITCH übernommen (sofort oder sobald kein Gespräch läuft, abbrechbar)
+
+### Geändert
+
+- Provider-Seite neutral: Profil, Gateway und Variablen heissen `provider` bzw. `PROVIDER_*`
+- Microsoft-Netze gemäss «Plan Direct Routing» aktualisiert (`52.112.0.0/14`, `52.120.0.0/14`)
+
+## [0.1.0] – 2026-12-18
+
+### Neu
+
+- FreeSWITCH als SBC zwischen Microsoft Teams Direct Routing und einem SIP-Trunk mit Registrierung
+- Docker-Image aus dem Quellcode, Konfiguration über `.env`
+- TLS/SRTP Richtung Teams, FQDN im Contact-Header, Failover über alle drei Microsoft-Proxys
+- Rufnummern-Normalisierung, Sperre für Mehrwertnummern, REFER-Weiterleitungen aus Teams
+- Zertifikatswechsel ohne Gesprächsabbruch, nftables-Skript, Teams-Einrichtung per PowerShell

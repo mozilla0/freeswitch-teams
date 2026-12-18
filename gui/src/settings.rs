@@ -60,10 +60,16 @@ pub fn validate(key: &str, value: &str) -> Result<(), String> {
     }
     match f.kind {
         Kind::Select if !f.options.contains(&value) => {
-            return Err(format!("{}: erlaubt sind {}", f.label, f.options.join(", ")));
+            return Err(format!(
+                "{}: erlaubt sind {}",
+                f.label,
+                f.options.join(", ")
+            ));
         }
         Kind::Number => {
-            let n: u32 = value.parse().map_err(|_| format!("{}: muss eine Zahl sein", f.label))?;
+            let n: u32 = value
+                .parse()
+                .map_err(|_| format!("{}: muss eine Zahl sein", f.label))?;
             if key == "MAX_SESSIONS" && !(2..=10000).contains(&n) {
                 return Err(format!("{}: zwischen 2 und 10000", f.label));
             }
@@ -78,13 +84,21 @@ pub fn validate(key: &str, value: &str) -> Result<(), String> {
             if value.is_empty() {
                 return Err("Server darf nicht leer sein".into());
             }
-            if !value.chars().all(|c| c.is_ascii_alphanumeric() || ".-:[]".contains(c)) {
+            if !value
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || ".-:[]".contains(c))
+            {
                 return Err("Server: nur Hostname oder IP, optional mit :Port".into());
             }
         }
-        "PROVIDER_USERNAME" if value.is_empty() => return Err("Benutzername darf nicht leer sein".into()),
+        "PROVIDER_USERNAME" if value.is_empty() => {
+            return Err("Benutzername darf nicht leer sein".into())
+        }
         "PROVIDER_REALM" => {
-            if !value.chars().all(|c| c.is_ascii_alphanumeric() || ".-:".contains(c)) {
+            if !value
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || ".-:".contains(c))
+            {
                 return Err("Realm: nur Hostname-Zeichen".into());
             }
         }
@@ -106,20 +120,26 @@ fn valid_cidr(s: &str) -> bool {
         None => (s, None),
     };
     let ip_ok = ip.parse::<std::net::Ipv4Addr>().is_ok();
-    let prefix_ok = prefix.map(|p| p.parse::<u8>().map(|n| n <= 32).unwrap_or(false)).unwrap_or(true);
+    let prefix_ok = prefix
+        .map(|p| p.parse::<u8>().map(|n| n <= 32).unwrap_or(false))
+        .unwrap_or(true);
     ip_ok && prefix_ok
 }
 
 /// Überschreibungen aus der Datei lesen.
 pub fn load_overrides(path: &Path) -> BTreeMap<String, String> {
     let mut map = BTreeMap::new();
-    let Ok(content) = std::fs::read_to_string(path) else { return map };
+    let Ok(content) = std::fs::read_to_string(path) else {
+        return map;
+    };
     for line in content.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let Some((k, v)) = line.split_once('=') else { continue };
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
         if field(k).is_none() {
             continue;
         }
@@ -152,7 +172,8 @@ pub fn effective(path: &Path) -> BTreeMap<String, (String, &'static str)> {
 
 /// Datei atomar schreiben.
 pub fn save(path: &Path, values: &BTreeMap<String, String>) -> std::io::Result<()> {
-    let mut content = String::from("# Von der Weboberfläche verwaltet – Werte sind Base64-codiert\n");
+    let mut content =
+        String::from("# Von der Weboberfläche verwaltet – Werte sind Base64-codiert\n");
     for (k, v) in values {
         content.push_str(&format!("{k}={}\n", B64.encode(v.as_bytes())));
     }

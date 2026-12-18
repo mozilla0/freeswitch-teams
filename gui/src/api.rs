@@ -3,12 +3,12 @@
 use std::{collections::BTreeMap, convert::Infallible, sync::Arc, time::Duration};
 
 use axum::{
-    extract::{Path, Query, Request, State},
-    http::{header, HeaderMap, HeaderValue, Method, StatusCode},
+    extract::{Extension, Path, Query, Request, State},
+    http::{header, HeaderValue, Method, StatusCode},
     middleware::Next,
     response::{
         sse::{Event, KeepAlive, Sse},
-        IntoResponse, Response,
+        IntoResponse, Redirect, Response,
     },
     Json,
 };
@@ -18,12 +18,19 @@ use serde_json::{json, Value};
 use tokio::sync::Mutex;
 use tokio_stream::wrappers::BroadcastStream;
 
-use crate::{auth, config::Config, esl, logs::LogHub, settings};
+use crate::{
+    auth,
+    config::Config,
+    esl,
+    logs::LogHub,
+    oidc::{Entra, Role},
+    settings,
+};
 
 pub struct AppState {
     pub cfg: Config,
     pub logs: Arc<LogHub>,
-    pub login_lock: Mutex<()>,
+    pub entra: Entra,
     /// Laufzeit von FreeSWITCH (Sekunden) beim Anfordern eines Neustarts «elegant».
     /// FreeSWITCH meldet einen vorgemerkten Neustart nicht selbst, darum merkt sich die GUI ihn.
     pub shutdown_requested: Mutex<Option<u64>>,
@@ -70,88 +77,275 @@ pub async fn security_headers(req: Request, next: Next) -> Response {
              connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
         ),
     );
-    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
-    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
-    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    h.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    h.insert(
+        header::STRICT_TRANSPORT_SECURITY,
+        HeaderValue::from_static("max-age=31536000"),
+    );
+    if !h.contains_key(header::CACHE_CONTROL) {
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
     res
 }
 
-/// Prüft die Sitzung für /api/* (ausser Login) und verlangt bei schreibenden
-/// Anfragen den Header X-Requested-With (Schutz gegen CSRF, zusätzlich zu SameSite=Strict).
-pub async fn require_auth(State(state): State<Shared>, req: Request, next: Next) -> Response {
-    let path = req.uri().path();
-    // In verschachtelten Routern ist das Präfix /api bereits entfernt
-    if path == "/login" || path == "/api/login" {
-        return next.run(req).await;
-    }
-    if req.method() != Method::GET && req.headers().get("x-requested-with").map(|v| v != "sbc-gui").unwrap_or(true) {
-        return ApiError(StatusCode::FORBIDDEN, "Ungültige Anfrage".into()).into_response();
-    }
-    let user = req
-        .headers()
-        .get(header::COOKIE)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|c| auth::cookie_value(c, auth::COOKIE_NAME))
-        .and_then(|t| auth::verify_token(&state.cfg.session_secret, &t));
-    match user {
-        Some(u) if auth::constant_eq(&u, &state.cfg.user) => next.run(req).await,
-        _ => ApiError(StatusCode::UNAUTHORIZED, "Nicht angemeldet".into()).into_response(),
-    }
+fn now() -> i64 {
+    chrono::Utc::now().timestamp()
 }
 
-// ---------------------------------------------------------------------------
-// Anmeldung
-// ---------------------------------------------------------------------------
-
-#[derive(Deserialize)]
-pub struct LoginRequest {
-    username: String,
-    password: String,
-}
-
-fn session_cookie(cfg: &Config, value: &str, max_age: i64) -> HeaderValue {
+fn cookie(cfg: &Config, name: &str, value: &str, max_age: i64) -> HeaderValue {
     let secure = if cfg.cookie_secure { "; Secure" } else { "" };
     HeaderValue::from_str(&format!(
-        "{}={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}",
-        auth::COOKIE_NAME
+        "{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}"
     ))
     .expect("gültiger Cookie-Header")
 }
 
-pub async fn login(State(state): State<Shared>, headers: HeaderMap, Json(body): Json<LoginRequest>) -> Response {
-    if headers.get("x-requested-with").map(|v| v != "sbc-gui").unwrap_or(true) {
+fn session_cookie(cfg: &Config, user: &auth::SessionUser) -> HeaderValue {
+    let ttl = user.remaining(now()).max(0);
+    let token = auth::make_token(&cfg.session_secret, &user.encode(), ttl);
+    cookie(
+        cfg,
+        auth::session_cookie_name(cfg.cookie_secure),
+        &token,
+        ttl,
+    )
+}
+
+/// Angemeldeter Benutzer aus dem Sitzungs-Cookie (Signatur, Höchstdauer, Leerlauf geprüft).
+fn session_user(state: &AppState, headers: &axum::http::HeaderMap) -> Option<auth::SessionUser> {
+    let user = headers
+        .get(header::COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|c| auth::cookie_value(c, auth::session_cookie_name(state.cfg.cookie_secure)))
+        .and_then(|t| auth::verify_token(&state.cfg.session_secret, &t))
+        .and_then(|s| auth::SessionUser::decode(&s))?;
+    (user.remaining(now()) > 0).then_some(user)
+}
+
+/// Prüft die Sitzung für /api/* und verlangt bei schreibenden Anfragen den Header
+/// X-Requested-With (Schutz gegen CSRF, zusätzlich zu SameSite). Verlängert die
+/// Sitzung bei Aktivität (höchstens bis 8 h nach der Anmeldung).
+pub async fn require_auth(State(state): State<Shared>, mut req: Request, next: Next) -> Response {
+    if req.method() != Method::GET
+        && req
+            .headers()
+            .get("x-requested-with")
+            .map(|v| v != "sbc-gui")
+            .unwrap_or(true)
+    {
         return ApiError(StatusCode::FORBIDDEN, "Ungültige Anfrage".into()).into_response();
     }
-    // Versuche nacheinander abarbeiten und Fehlversuche bremsen
-    let _guard = state.login_lock.lock().await;
-    let cfg = &state.cfg;
-    let hash = cfg.password_hash.clone();
-    let password = body.password.clone();
-    let pw_ok = tokio::task::spawn_blocking(move || auth::verify_password(&hash, &password))
-        .await
-        .unwrap_or(false);
-    let ok = auth::constant_eq(&body.username, &cfg.user) & pw_ok;
-    if !ok {
-        tracing::warn!("Fehlgeschlagene Anmeldung für «{}»", body.username);
-        tokio::time::sleep(Duration::from_secs(2)).await;
-        return ApiError(StatusCode::UNAUTHORIZED, "Benutzername oder Passwort falsch".into()).into_response();
+    let Some(mut user) = session_user(&state, req.headers()) else {
+        return ApiError(StatusCode::UNAUTHORIZED, "Nicht angemeldet".into()).into_response();
+    };
+    // Automatische Abfragen (Status alle paar Sekunden) zählen nicht als Aktivität
+    let passive = req.headers().get("x-sbc-poll").is_some();
+    let refresh = !passive && now() - user.seen_at > 60;
+    if refresh {
+        user.seen_at = now();
     }
-    let token = auth::make_token(&cfg.session_secret, &cfg.user, cfg.session_hours);
-    let mut res = Json(json!({ "user": cfg.user })).into_response();
-    res.headers_mut()
-        .insert(header::SET_COOKIE, session_cookie(cfg, &token, cfg.session_hours * 3600));
+    req.extensions_mut().insert(user.clone());
+    let mut res = next.run(req).await;
+    if refresh {
+        res.headers_mut()
+            .append(header::SET_COOKIE, session_cookie(&state.cfg, &user));
+    }
     res
 }
 
-pub async fn logout(State(state): State<Shared>) -> Response {
-    let mut res = StatusCode::NO_CONTENT.into_response();
-    res.headers_mut().insert(header::SET_COOKIE, session_cookie(&state.cfg, "", 0));
+/// Änderungen nur für Admins mit frischer Anmeldung (≤ 30 min).
+fn require_admin(user: &auth::SessionUser) -> ApiResult<()> {
+    if user.role != Role::Admin {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            format!("Dafür ist die Rolle {} nötig", crate::oidc::ROLE_ADMIN),
+        ));
+    }
+    if !user.is_fresh(now()) {
+        return Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "REAUTH: Für Änderungen bitte erneut anmelden (Anmeldung älter als 30 Minuten)".into(),
+        ));
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Anmeldung über Microsoft Entra ID
+// ---------------------------------------------------------------------------
+
+fn login_error(msg: &str) -> Response {
+    let url =
+        reqwest::Url::parse_with_params("http://x/", &[("login_error", msg)]).expect("gültige URL");
+    Redirect::to(&format!("/login?{}", url.query().unwrap_or(""))).into_response()
+}
+
+#[derive(Deserialize)]
+pub struct LoginQuery {
+    reauth: Option<String>,
+}
+
+/// Startet die Anmeldung: state, nonce und PKCE-Verifier im kurzlebigen, signierten Cookie
+/// (SameSite=Lax, damit es beim Rücksprung von Microsoft mitgeschickt wird).
+pub async fn auth_login(State(state): State<Shared>, Query(q): Query<LoginQuery>) -> Response {
+    let st = crate::oidc::random_urlsafe(24);
+    let nonce = crate::oidc::random_urlsafe(24);
+    let verifier = crate::oidc::random_urlsafe(48);
+    let flow = auth::make_token(
+        &state.cfg.session_secret,
+        &format!("{st}\t{nonce}\t{verifier}"),
+        600,
+    );
+    let force = q.reauth.is_some();
+    let mut res =
+        Redirect::to(&state.entra.authorize_url(&st, &nonce, &verifier, force)).into_response();
+    res.headers_mut().insert(
+        header::SET_COOKIE,
+        cookie(
+            &state.cfg,
+            auth::flow_cookie_name(state.cfg.cookie_secure),
+            &flow,
+            600,
+        ),
+    );
     res
 }
 
-pub async fn me(State(state): State<Shared>) -> Json<Value> {
-    Json(json!({ "user": state.cfg.user, "sbc_fqdn": state.cfg.sbc_fqdn }))
+#[derive(Deserialize)]
+pub struct CallbackQuery {
+    code: Option<String>,
+    state: Option<String>,
+    error: Option<String>,
+    error_description: Option<String>,
+}
+
+pub async fn auth_callback(
+    State(state): State<Shared>,
+    headers: axum::http::HeaderMap,
+    Query(q): Query<CallbackQuery>,
+) -> Response {
+    let flow_name = auth::flow_cookie_name(state.cfg.cookie_secure);
+    let clear_flow = cookie(&state.cfg, flow_name, "", 0);
+    let finish = |mut res: Response| {
+        res.headers_mut()
+            .append(header::SET_COOKIE, clear_flow.clone());
+        res
+    };
+
+    if let Some(err) = q.error {
+        let desc = q.error_description.unwrap_or_default();
+        tracing::warn!(
+            "Anmeldung von Entra ID abgelehnt: {err} {}",
+            desc.lines().next().unwrap_or("")
+        );
+        return finish(login_error(&format!(
+            "Microsoft hat die Anmeldung abgelehnt ({err})."
+        )));
+    }
+    let flow = headers
+        .get(header::COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|c| auth::cookie_value(c, flow_name))
+        .and_then(|t| auth::verify_token(&state.cfg.session_secret, &t));
+    let Some(flow) = flow else {
+        return finish(login_error(
+            "Anmeldung abgelaufen oder ungültig. Bitte erneut anmelden.",
+        ));
+    };
+    let parts: Vec<&str> = flow.split('\t').collect();
+    let (Some(code), Some(got_state), [expected_state, nonce, verifier]) =
+        (q.code, q.state, parts.as_slice())
+    else {
+        return finish(login_error(
+            "Anmeldung unvollständig. Bitte erneut anmelden.",
+        ));
+    };
+    if !auth::constant_eq(&got_state, expected_state) {
+        return finish(login_error(
+            "Anmeldung ungültig (state). Bitte erneut anmelden.",
+        ));
+    }
+
+    match state.entra.complete(&code, verifier, nonce).await {
+        Ok(user) => {
+            tracing::info!(
+                "Anmeldung: {} ({}, Rolle {}, MFA: {})",
+                user.upn,
+                user.oid,
+                user.role.as_str(),
+                user.amr.join(", ")
+            );
+            let t = now();
+            let session = auth::SessionUser {
+                upn: user.upn,
+                name: user.name,
+                role: user.role,
+                login_at: t,
+                seen_at: t,
+            };
+            let mut res = Redirect::to("/").into_response();
+            res.headers_mut()
+                .insert(header::SET_COOKIE, session_cookie(&state.cfg, &session));
+            finish(res)
+        }
+        Err(e) => {
+            tracing::warn!("Anmeldung fehlgeschlagen: {e}");
+            finish(login_error(&e))
+        }
+    }
+}
+
+/// Abmelden (POST mit CSRF-Header): Cookie löschen, danach Abmeldung bei Entra ID.
+pub async fn auth_logout(State(state): State<Shared>, headers: axum::http::HeaderMap) -> Response {
+    if headers
+        .get("x-requested-with")
+        .map(|v| v != "sbc-gui")
+        .unwrap_or(true)
+    {
+        return ApiError(StatusCode::FORBIDDEN, "Ungültige Anfrage".into()).into_response();
+    }
+    if let Some(u) = session_user(&state, &headers) {
+        tracing::info!("Abmeldung: {}", u.upn);
+    }
+    let mut res = Json(json!({ "logout_url": state.entra.logout_url() })).into_response();
+    res.headers_mut().insert(
+        header::SET_COOKIE,
+        cookie(
+            &state.cfg,
+            auth::session_cookie_name(state.cfg.cookie_secure),
+            "",
+            0,
+        ),
+    );
+    res
+}
+
+pub async fn me(
+    State(state): State<Shared>,
+    Extension(user): Extension<auth::SessionUser>,
+) -> Json<Value> {
+    let t = now();
+    Json(json!({
+        "upn": user.upn,
+        "name": user.name,
+        "role": user.role.as_str(),
+        "fresh_secs": (auth::FRESH_LOGIN_SECS - (t - user.login_at)).max(0),
+        "session_secs": user.remaining(t),
+        "sbc_fqdn": state.cfg.sbc_fqdn,
+        "version": crate::version::VERSION,
+    }))
+}
+
+pub async fn version() -> Json<Value> {
+    Json(crate::version::info())
 }
 
 // ---------------------------------------------------------------------------
@@ -223,7 +417,11 @@ fn parse_profiles(text: &str) -> Vec<Profile> {
                 p.state = cols[3].to_string();
             }
         } else {
-            out.push(Profile { name: cols[0].to_string(), data: cols[2].to_string(), state: cols[3].to_string() });
+            out.push(Profile {
+                name: cols[0].to_string(),
+                data: cols[2].to_string(),
+                state: cols[3].to_string(),
+            });
         }
     }
     out
@@ -279,9 +477,12 @@ fn cert_info(cfg: &Config) -> Option<Value> {
     let raw = std::fs::read_to_string(&cfg.cert_info_file).ok()?;
     let info: CertInfo = serde_json::from_str(raw.trim()).ok()?;
     // Format von openssl -dateopt iso_8601: «2027-01-17 09:12:48Z»
-    let days_left = chrono::NaiveDateTime::parse_from_str(info.not_after.trim_end_matches('Z'), "%Y-%m-%d %H:%M:%S")
-        .ok()
-        .map(|dt| (dt.and_utc() - chrono::Utc::now()).num_days());
+    let days_left = chrono::NaiveDateTime::parse_from_str(
+        info.not_after.trim_end_matches('Z'),
+        "%Y-%m-%d %H:%M:%S",
+    )
+    .ok()
+    .map(|dt| (dt.and_utc() - chrono::Utc::now()).num_days());
     Some(json!({
         "subject": info.subject,
         "issuer": info.issuer,
@@ -291,18 +492,31 @@ fn cert_info(cfg: &Config) -> Option<Value> {
 }
 
 fn settings_pending(cfg: &Config, uptime_sec: u64) -> bool {
-    let Ok(meta) = std::fs::metadata(&cfg.settings_file) else { return false };
-    let Ok(modified) = meta.modified() else { return false };
+    let Ok(meta) = std::fs::metadata(&cfg.settings_file) else {
+        return false;
+    };
+    let Ok(modified) = meta.modified() else {
+        return false;
+    };
     let started = std::time::SystemTime::now() - Duration::from_secs(uptime_sec);
     modified > started
 }
 
-pub async fn status(State(state): State<Shared>) -> ApiResult<Json<Value>> {
+pub async fn status(
+    State(state): State<Shared>,
+    Extension(user): Extension<auth::SessionUser>,
+) -> ApiResult<Json<Value>> {
     let cfg = &state.cfg;
     let out = esl::api_many(
         &cfg.esl_addr,
         &cfg.esl_password,
-        &["version short", "uptime", "status", "sofia status", "sofia xmlstatus gateway"],
+        &[
+            "version short",
+            "uptime",
+            "status",
+            "sofia status",
+            "sofia xmlstatus gateway",
+        ],
     )
     .await?;
     let uptime_sec = out[1].trim().parse::<u64>().unwrap_or(0);
@@ -329,6 +543,13 @@ pub async fn status(State(state): State<Shared>) -> ApiResult<Json<Value>> {
         "cert": cert_info(cfg),
         "settings_pending": settings_pending(cfg, uptime_sec),
         "sbc_fqdn": cfg.sbc_fqdn,
+        // Zertifikat der App bei Entra ID: nur für Admins
+        "entra_cert": (user.role == Role::Admin).then(|| json!({
+            "subject": state.entra.cert.subject,
+            "not_after": state.entra.cert.not_after,
+            "days_left": state.entra.cert.days_left(),
+            "sha1": state.entra.cert.sha1,
+        })),
     })))
 }
 
@@ -344,7 +565,11 @@ pub async fn calls(State(state): State<Shared>) -> ApiResult<Json<Value>> {
     let cfg = &state.cfg;
     let raw = esl::api(&cfg.esl_addr, &cfg.esl_password, "show calls as json").await?;
     let parsed: Value = serde_json::from_str(raw.trim()).unwrap_or(json!({}));
-    let rows = parsed.get("rows").and_then(Value::as_array).cloned().unwrap_or_default();
+    let rows = parsed
+        .get("rows")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let calls: Vec<Value> = rows
         .iter()
         .map(|r| {
@@ -371,13 +596,23 @@ fn valid_uuid(u: &str) -> bool {
     u.len() == 36 && u.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
-pub async fn hangup(State(state): State<Shared>, Path(uuid): Path<String>) -> ApiResult<Json<Value>> {
+pub async fn hangup(
+    State(state): State<Shared>,
+    Extension(user): Extension<auth::SessionUser>,
+    Path(uuid): Path<String>,
+) -> ApiResult<Json<Value>> {
+    require_admin(&user)?;
     if !valid_uuid(&uuid) {
         return Err(bad_request("Ungültige UUID"));
     }
     let cfg = &state.cfg;
-    let res = esl::api(&cfg.esl_addr, &cfg.esl_password, &format!("uuid_kill {uuid} MANAGER_REQUEST")).await?;
-    tracing::info!("Gespräch {uuid} beendet: {}", res.trim());
+    let res = esl::api(
+        &cfg.esl_addr,
+        &cfg.esl_password,
+        &format!("uuid_kill {uuid} MANAGER_REQUEST"),
+    )
+    .await?;
+    tracing::info!("Gespräch {uuid} beendet durch {}: {}", user.upn, res.trim());
     Ok(Json(json!({ "result": res.trim() })))
 }
 
@@ -385,7 +620,12 @@ pub async fn hangup(State(state): State<Shared>, Path(uuid): Path<String>) -> Ap
 // Aktionen
 // ---------------------------------------------------------------------------
 
-pub async fn action(State(state): State<Shared>, Path(name): Path<String>) -> ApiResult<Json<Value>> {
+pub async fn action(
+    State(state): State<Shared>,
+    Extension(user): Extension<auth::SessionUser>,
+    Path(name): Path<String>,
+) -> ApiResult<Json<Value>> {
+    require_admin(&user)?;
     let cmd = match name.as_str() {
         "reloadxml" => "reloadxml",
         "siptrace-on" => "sofia global siptrace on",
@@ -401,7 +641,7 @@ pub async fn action(State(state): State<Shared>, Path(name): Path<String>) -> Ap
     if name == "cancel-shutdown" {
         *state.shutdown_requested.lock().await = None;
     }
-    tracing::info!("Aktion {name}: {}", res.trim());
+    tracing::info!("Aktion {name} durch {}: {}", user.upn, res.trim());
     Ok(Json(json!({ "result": res.trim() })))
 }
 
@@ -419,7 +659,9 @@ pub async fn logs(State(state): State<Shared>, Query(q): Query<LogQuery>) -> Jso
     Json(json!({ "lines": lines }))
 }
 
-pub async fn logs_stream(State(state): State<Shared>) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+pub async fn logs_stream(
+    State(state): State<Shared>,
+) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let rx = state.logs.tx.subscribe();
     let stream = BroadcastStream::new(rx).filter_map(|item| async move {
         match item {
@@ -463,39 +705,63 @@ pub struct SettingsUpdate {
     values: BTreeMap<String, String>,
 }
 
-pub async fn put_settings(State(state): State<Shared>, Json(body): Json<SettingsUpdate>) -> ApiResult<Json<Value>> {
+pub async fn put_settings(
+    State(state): State<Shared>,
+    Extension(user): Extension<auth::SessionUser>,
+    Json(body): Json<SettingsUpdate>,
+) -> ApiResult<Json<Value>> {
+    require_admin(&user)?;
     let path = &state.cfg.settings_file;
     let mut current = settings::load_overrides(path);
     let effective = settings::effective(path);
 
     for (key, raw) in &body.values {
-        let f = settings::field(key).ok_or_else(|| bad_request(format!("Unbekannte Einstellung: {key}")))?;
+        let f = settings::field(key)
+            .ok_or_else(|| bad_request(format!("Unbekannte Einstellung: {key}")))?;
         let value = raw.trim().to_string();
         if matches!(f.kind, settings::Kind::Password) && value.is_empty() {
             continue; // leer = unverändert
         }
         settings::validate(key, &value).map_err(bad_request)?;
         // Nur speichern, wenn der Wert vom bisher wirksamen abweicht oder schon überschrieben war
-        let unchanged = effective.get(key).map(|(v, _)| v == &value).unwrap_or(false);
+        let unchanged = effective
+            .get(key)
+            .map(|(v, _)| v == &value)
+            .unwrap_or(false);
         if unchanged && !current.contains_key(key) {
             continue;
         }
         current.insert(key.clone(), value);
     }
 
-    settings::save(path, &current)
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, format!("Speichern fehlgeschlagen: {e}")))?;
-    tracing::info!("Einstellungen gespeichert ({} Werte überschrieben)", current.len());
+    settings::save(path, &current).map_err(|e| {
+        ApiError(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Speichern fehlgeschlagen: {e}"),
+        )
+    })?;
+    tracing::info!(
+        "Einstellungen gespeichert durch {} ({} Werte überschrieben)",
+        user.upn,
+        current.len()
+    );
     Ok(Json(json!({ "saved": current.len() })))
 }
 
-pub async fn reset_settings(State(state): State<Shared>) -> ApiResult<Json<Value>> {
+pub async fn reset_settings(
+    State(state): State<Shared>,
+    Extension(user): Extension<auth::SessionUser>,
+) -> ApiResult<Json<Value>> {
+    require_admin(&user)?;
     match std::fs::remove_file(&state.cfg.settings_file) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
     }
-    tracing::info!("Einstellungen der Weboberfläche zurückgesetzt");
+    tracing::info!(
+        "Einstellungen der Weboberfläche zurückgesetzt durch {}",
+        user.upn
+    );
     Ok(Json(json!({ "reset": true })))
 }
 
@@ -506,20 +772,29 @@ pub struct ApplyRequest {
 
 /// Übernimmt die Einstellungen, indem FreeSWITCH beendet wird. Docker startet den
 /// Container neu, und fs-prepare.sh erzeugt die Konfiguration mit den neuen Werten.
-pub async fn apply(State(state): State<Shared>, Json(body): Json<ApplyRequest>) -> ApiResult<(StatusCode, Json<Value>)> {
+pub async fn apply(
+    State(state): State<Shared>,
+    Extension(user): Extension<auth::SessionUser>,
+    Json(body): Json<ApplyRequest>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    require_admin(&user)?;
     let cmd = match body.mode.as_str() {
         "graceful" => "fsctl shutdown elegant",
         "now" => "fsctl shutdown",
         _ => return Err(bad_request("mode muss graceful oder now sein")),
     };
     let cfg = &state.cfg;
-    tracing::info!("Übernehmen der Einstellungen: {cmd}");
+    tracing::info!("Übernehmen der Einstellungen durch {}: {cmd}", user.upn);
     if body.mode == "graceful" {
         let uptime = esl::api(&cfg.esl_addr, &cfg.esl_password, "uptime").await?;
         *state.shutdown_requested.lock().await = Some(uptime.trim().parse().unwrap_or(0));
     }
     // FreeSWITCH trennt die Verbindung beim Beenden oft vor der Antwort
-    let _ = tokio::time::timeout(Duration::from_secs(3), esl::api(&cfg.esl_addr, &cfg.esl_password, cmd)).await;
+    let _ = tokio::time::timeout(
+        Duration::from_secs(3),
+        esl::api(&cfg.esl_addr, &cfg.esl_password, cmd),
+    )
+    .await;
     Ok((StatusCode::ACCEPTED, Json(json!({ "accepted": true }))))
 }
 
@@ -565,6 +840,8 @@ mod tests {
     #[test]
     fn uuid_check() {
         assert!(valid_uuid("6b98b087-a989-4754-9828-611fc492984b"));
-        assert!(!valid_uuid("6b98b087-a989-4754-9828-611fc492984b; shutdown"));
+        assert!(!valid_uuid(
+            "6b98b087-a989-4754-9828-611fc492984b; shutdown"
+        ));
     }
 }

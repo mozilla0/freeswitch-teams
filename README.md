@@ -1,6 +1,6 @@
 # freeswitch-teams
 
-FreeSWITCH als Session Border Controller (SBC) zwischen **Microsoft Teams Direct Routing** und einem **beliebigen SIP-Trunk mit Registrierung**. Läuft als Docker-Container auf einem Linux-Server oder einer VPS, mit einer Weboberfläche in Rust für Status, Gespräche, Log und Einstellungen.
+FreeSWITCH als Session Border Controller (SBC) zwischen **Microsoft Teams Direct Routing** und einem **beliebigen SIP-Trunk mit Registrierung**. Läuft als Docker-Container auf einem Linux-Server oder einer VPS, mit einer Weboberfläche in Rust für Status, Gespräche, Log und Einstellungen. Anmeldung an der Weboberfläche nur über Microsoft Entra ID mit MFA.
 
 ```
 Teams (sip/sip2/sip3.pstnhub.microsoft.com)
@@ -17,6 +17,19 @@ Teams (sip/sip2/sip3.pstnhub.microsoft.com)
         ▼
 SIP-Provider
 ```
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Anmeldung](docs/screenshots/anmeldung.png) | ![Übersicht](docs/screenshots/uebersicht.png) |
+| **Anmeldung** – nur Microsoft Entra ID mit MFA | **Übersicht** – FreeSWITCH, Zertifikate, Aktionen, Gateways, SIP-Profile |
+| ![Gespräche](docs/screenshots/gespraeche.png) | ![Log](docs/screenshots/log.png) |
+| **Gespräche** – aktive Gespräche mit Codec und SRTP, beenden | **Log** – FreeSWITCH-Log live mit Filter |
+| ![Einstellungen](docs/screenshots/einstellungen.png) | ![Version](docs/screenshots/version.png) |
+| **Einstellungen** – Provider, Rufnummern, System | **Version** – Build und Changelog |
+
+Gateways und Gespräche in den Screenshots sind Beispieldaten aus einer Testumgebung.
 
 > **Hinweis:** FreeSWITCH ist kein von Microsoft zertifizierter SBC. Microsoft leistet für Direct Routing mit nicht zertifizierten SBCs keinen Support. Für produktive Kundenumgebungen ist ein zertifizierter SBC die sicherere Wahl.
 
@@ -51,19 +64,17 @@ SIP-Provider
 ```bash
 git clone https://github.com/mozilla0/freeswitch-teams.git
 cd freeswitch-teams
-cp .env.example .env
-chmod 600 .env
-nano .env                 # SBC_FQDN, Zertifikat, Provider-Zugangsdaten, ESL_PASSWORD
-
-docker compose build
-# Passwort für die Weboberfläche setzen (Ausgabe in die .env übernehmen)
-docker compose run --rm -it gui hash-password
-
-docker compose up -d
-docker compose logs -f
+sudo GHCR_PAT=… deploy/install.sh
 ```
 
-Der erste Build kompiliert FreeSWITCH aus dem Quellcode und dauert 10–20 Minuten. Danach die Firewall einrichten ([Firewall](#firewall)), die Weboberfläche veröffentlichen ([Weboberfläche](#weboberfläche)) und Teams konfigurieren ([Teams einrichten](#teams-einrichten)).
+`install.sh` fragt die wichtigsten Werte ab, legt die `.env` an, erzeugt Passwörter und das Zertifikat für Entra ID (`secrets/entra.pem`), meldet sich bei ghcr.io an und startet die Container. Danach:
+
+1. Zertifikat für SIP/TLS bereitstellen ([Zertifikat](#zertifikat))
+2. App-Registrierung in Entra ID anlegen ([Weboberfläche › App-Registrierung](#app-registrierung))
+3. Firewall einrichten ([Firewall](#firewall)) und die Weboberfläche über den Reverse Proxy veröffentlichen
+4. Teams konfigurieren ([Teams einrichten](#teams-einrichten))
+
+Selbst bauen statt Images von ghcr.io: `docker compose build` (FreeSWITCH wird aus dem Quellcode kompiliert, 10–20 Minuten).
 
 ## Konfiguration (.env)
 
@@ -90,12 +101,13 @@ Der erste Build kompiliert FreeSWITCH aus dem Quellcode und dauert 10–20 Minut
 | `PROVIDER_CALLER_ID_IN_FROM` | `true` | Absendernummer im From-Header |
 | `PROVIDER_ALLOWED_CIDRS` | leer | Netze des Providers, kommagetrennt. Leer = alle (nicht empfohlen) |
 | `ESL_PASSWORD` | – | Passwort für den Event Socket (nur lokal, Pflicht) |
-| `GUI_BIND` | `127.0.0.1:8088` | Adresse der Weboberfläche |
-| `GUI_USER` / `GUI_PASSWORD_HASH` | `admin` / – | Anmeldung an der Weboberfläche (Hash mit `hash-password` erzeugen) |
+| `GUI_PUBLIC_URL` | – | Öffentliche Adresse der Weboberfläche (Pflicht, `https://`) |
+| `GUI_BIND` | `127.0.0.1:8088` | Adresse, auf der die Weboberfläche lauscht |
+| `ENTRA_TENANT_ID` / `ENTRA_CLIENT_ID` | – | Tenant- und Anwendungs-ID der App-Registrierung (Pflicht) |
+| `ENTRA_CERT_FILE` | `/run/secrets/entra_cert` | Zertifikat + privater Schlüssel (Docker-Secret aus `secrets/entra.pem`) |
 | `GUI_SESSION_SECRET` | leer | Schlüssel für Sitzungs-Cookies (min. 32 Zeichen). Leer = zufällig pro Start |
-| `GUI_SESSION_HOURS` | `12` | Sitzungsdauer |
-| `GUI_COOKIE_SECURE` | `true` | `false` nur zum Testen ohne HTTPS |
 | `GUI_LOG_LEVEL` | `info` | Detailgrad in der Log-Ansicht |
+| `IMAGE_TAG` | `latest` | Tag der Images auf ghcr.io |
 
 Die Konfiguration unter `conf/` ist in den Container gemountet. Nach Änderungen reicht `docker compose restart freeswitch`.
 
@@ -105,35 +117,74 @@ Die IP-Adressen der Provider-Server stehen meist in der Doku des Providers (Stic
 
 ## Weboberfläche
 
-Die Weboberfläche ist ein eigener Container (`gui`), geschrieben in Rust (axum). Sie spricht über den Event Socket mit FreeSWITCH und braucht keine weiteren Dienste.
+Die Weboberfläche ist ein eigener Container (`gui`), geschrieben in Rust (axum). Sie spricht über den Event Socket mit FreeSWITCH.
 
 | Bereich | Inhalt |
 |---|---|
-| Übersicht | Version, Laufzeit, Gesprächsbeine, Zertifikat mit Restlaufzeit, Gateways (erreichbar, registriert, Ping, Anrufzähler), SIP-Profile, Aktionen (Provider neu registrieren, Dialplan neu laden, SIP-Trace, Profile neu starten) |
+| Übersicht | Version, Laufzeit, Gesprächsbeine, Zertifikate mit Restlaufzeit, Gateways (erreichbar, registriert, Ping, Anrufzähler), SIP-Profile, Aktionen |
 | Gespräche | Aktive Gespräche mit Richtung, Nummern, Dauer, Codec und SRTP-Status; Gespräch beenden |
 | Log | FreeSWITCH-Log live, mit Filter, Anhalten und Mitlaufen |
 | Einstellungen | Provider-Zugang, Rufnummernformat, erlaubte Netze, Ländervorwahl, Mehrwertnummern-Sperre, Loglevel, TLS-Prüfung |
+| Version | Build-Angaben und Changelog |
 
-**Einstellungen:** Werte aus der Weboberfläche werden im gemeinsamen Volume `sbc-shared` gespeichert und haben Vorrang vor der `.env`. Wirksam werden sie mit «Übernehmen»: FreeSWITCH beendet sich (sofort oder sobald keine Gespräche mehr laufen), Docker startet den Container neu, und die Konfiguration wird mit den neuen Werten erzeugt. «Auf .env zurücksetzen» verwirft alle Werte aus der Weboberfläche. FQDN, Ports und Zertifikat werden nur in der `.env` gepflegt. `scripts/firewall.sh` liest weiterhin die `.env`.
+### Anmeldung und Rollen
 
-**Sicherheit:**
-- Anmeldung mit Argon2-Passwort-Hash, signiertes Sitzungs-Cookie (`HttpOnly`, `SameSite=Strict`, `Secure`)
-- Schutz gegen CSRF über `SameSite=Strict` und einen Pflicht-Header bei schreibenden Anfragen
-- Strenge Content-Security-Policy, keine externen Skripte oder Schriften
-- Fehlversuche bei der Anmeldung werden gebremst
-- Lauscht standardmässig nur auf `127.0.0.1:8088`
+- Anmeldung **nur über Microsoft Entra ID** (OpenID Connect, Authorization Code mit PKCE, Nonce und State). Kein Passwort-Login.
+- **MFA ist Pflicht** und lässt sich nicht abschalten. Geprüft wird der Claim `amr` im Zugriffstoken des eigenen API-Scopes `api://<client-id>/access` (akzeptiert: `mfa`, Windows Hello for Business, FIDO2/Passkey).
+- Die App meldet sich bei Entra ID **nur mit Zertifikat** an (private_key_jwt, RFC 7523). Ein Client-Secret wird beim Start abgewiesen.
+- **Rollen:** `SBC.Reader` sieht Status, Gespräche, Log und Einstellungen. `SBC.Admin` darf zusätzlich Einstellungen ändern, Aktionen ausführen und Gespräche beenden. Ohne Rolle keine Anmeldung.
+- Änderungen nur mit einer Anmeldung, die höchstens **30 Minuten** alt ist; sonst fordert die Oberfläche eine erneute Anmeldung an.
+- Sitzung als `__Host-`-Cookie (HttpOnly, Secure, SameSite=Lax, signiert), höchstens **8 Stunden**, endet nach **60 Minuten** Inaktivität.
+- Abmelden löscht die Sitzung und meldet auch bei Entra ID ab.
+- Strenge Content-Security-Policy ohne Inline-Skripte und externe Quellen, Schrift lokal eingebunden.
 
-**Veröffentlichen:** Die Weboberfläche nie direkt ins Internet stellen, sondern über einen Reverse Proxy mit HTTPS. Beispiel Caddy:
+### App-Registrierung
 
+Auf dem Server das Zertifikat erzeugen (macht `install.sh` bereits):
+
+```bash
+sudo scripts/gui-cert.sh          # secrets/entra.pem (privat, bleibt auf dem Server) und secrets/cert.pem (öffentlich)
 ```
-sbc-admin.example.ch {
-    reverse_proxy 127.0.0.1:8088
-}
+
+Dann die App-Registrierung anlegen – auf einem Rechner mit PowerShell 7 und `Microsoft.Graph`, mit einer Kopie von `secrets/cert.pem` (nur der öffentliche Teil):
+
+```powershell
+./scripts/entra-app.ps1 -PublicUrl https://sbc-admin.example.ch -CertPath ./cert.pem `
+  -AdminUpn anna@example.ch -ReaderGroupId <Objekt-ID einer Gruppe>
 ```
 
-Mit Pangolin, Traefik oder nginx funktioniert es gleich (Ziel `http://127.0.0.1:8088`). Wichtig: Der Proxy darf Server-Sent Events nicht puffern (Log-Ansicht). Bei nginx dafür `proxy_buffering off;` setzen. Zusätzlicher Schutz über die Anmeldung des Proxys (z. B. SSO) ist empfehlenswert.
+Das Skript erledigt:
 
-**Ohne Proxy testen:** per SSH-Tunnel `ssh -L 8088:127.0.0.1:8088 server` und im Browser `http://localhost:8088` öffnen. Dafür `GUI_COOKIE_SECURE=false` setzen.
+- Umleitungs-URIs `<GUI_PUBLIC_URL>/auth/callback` und `<GUI_PUBLIC_URL>/login` (Abmeldung)
+- API-Scope `access` unter `api://<client-id>` mit Administratorzustimmung (dazu `openid`, `profile`)
+- App-Rollen `SBC.Admin` und `SBC.Reader`, «Zuweisung erforderlich» aktiv, Zuweisung der angegebenen Benutzer und Gruppen
+- Zertifikat als einzige Anmeldeinformation – **kein Client-Secret anlegen**
+- App-Logo aus `assets/entra-app-logo.png`
+
+Die ausgegebenen Werte `ENTRA_TENANT_ID` und `ENTRA_CLIENT_ID` in die `.env` übernehmen und `docker compose up -d gui` ausführen. Zusätzlich empfehlenswert: eine Conditional-Access-Richtlinie mit MFA für die App.
+
+### Zertifikat erneuern
+
+Das Zertifikat ist 2 Jahre gültig. Ab 30 Tagen vor Ablauf warnt die Übersicht (Admins), ab 14 Tagen rot; das Log warnt täglich. Ablaufdatum und Fingerabdruck zeigt auch `deploy/ops.sh status`.
+
+1. Altes Zertifikat sichern: `cp secrets/entra.pem secrets/entra.pem.alt`
+2. Neues erzeugen: `sudo FORCE=1 scripts/gui-cert.sh`
+3. `secrets/cert.pem` in der App-Registrierung **zusätzlich** hochladen (altes bleibt vorerst)
+4. Umstellen: `docker compose up -d gui`, Anmeldung testen
+5. Altes Zertifikat in Entra ID löschen, `secrets/entra.pem.alt` löschen
+
+### Von Client-Geheimnis auf Zertifikat
+
+Die Weboberfläche unterstützt keine Client-Secrets. Steht in der `.env` noch ein Secret (`ENTRA_CLIENT_SECRET` o. ä.), startet die Weboberfläche nicht und `deploy/ops.sh update` bricht ab. Umstellen: Zertifikat erzeugen und hochladen (siehe oben), Secret-Zeile aus der `.env` entfernen, Secret in Entra ID löschen, `docker compose up -d gui`.
+
+### Veröffentlichen
+
+Die Weboberfläche nie direkt ins Internet stellen, sondern über einen Reverse Proxy mit HTTPS (Adresse = `GUI_PUBLIC_URL`). Der Proxy darf Server-Sent Events nicht puffern (Log-Ansicht; bei nginx `proxy_buffering off;`).
+
+- Proxy direkt auf dem Host (Caddy, nginx): Ziel `http://127.0.0.1:8088`
+- Proxy in Docker (z. B. Pangolin/Traefik): `GUI_BIND` auf die IP der Docker-Bridge setzen (z. B. `172.17.0.1:8088`) und im Proxy `http://host.docker.internal:8088` bzw. `http://172.17.0.1:8088` als Ziel verwenden. Die Firewall muss Port 8088 von aussen sperren.
+
+Zum Testen ohne Proxy: `GUI_PUBLIC_URL=http://localhost:8088`, SSH-Tunnel `ssh -L 8088:127.0.0.1:8088 server`, Umleitungs-URI `http://localhost:8088/auth/callback` in der App-Registrierung ergänzen.
 
 ## Zertifikat
 
@@ -141,20 +192,19 @@ FreeSWITCH braucht den FQDN als öffentlich vertrauenswürdiges Zertifikat. Wohe
 
 ### Beispiel mit certbot und DNS-Challenge
 
-Läuft auf Port 80 schon ein Reverse Proxy, ist die DNS-Challenge am einfachsten. Beispiel für DNS bei Infomaniak:
+Läuft auf Port 80 schon ein Reverse Proxy, ist die DNS-Challenge am einfachsten. Für die meisten DNS-Anbieter gibt es ein certbot-Plugin (`certbot-dns-<anbieter>`), das über die API des Anbieters den TXT-Eintrag setzt:
 
 ```bash
 sudo apt install certbot python3-pip
-sudo pip install --break-system-packages certbot-dns-infomaniak
-echo "dns_infomaniak_token = DEIN_API_TOKEN" | sudo tee /etc/letsencrypt/infomaniak.ini
-sudo chmod 600 /etc/letsencrypt/infomaniak.ini
+sudo pip install --break-system-packages certbot-dns-<anbieter>
+# Zugangsdaten gemäss Doku des Plugins in /etc/letsencrypt/<anbieter>.ini, chmod 600
 
-sudo certbot certonly --authenticator dns-infomaniak \
-  --dns-infomaniak-credentials /etc/letsencrypt/infomaniak.ini \
+sudo certbot certonly --authenticator dns-<anbieter> \
+  --dns-<anbieter>-credentials /etc/letsencrypt/<anbieter>.ini \
   -d sbc.example.ch
 ```
 
-Für andere DNS-Anbieter gibt es entsprechende certbot-Plugins. Ist Port 80 frei, geht auch `certbot certonly --standalone -d sbc.example.ch`.
+Ist Port 80 frei, geht auch `certbot certonly --standalone -d sbc.example.ch`.
 
 ### Automatische Erneuerung
 
@@ -216,6 +266,16 @@ Das Skript lässt sich mehrfach ausführen und aktualisiert vorhandene Objekte. 
 ## Betrieb
 
 ```bash
+deploy/ops.sh status      # Container, Health, Gateways, Zertifikate
+deploy/ops.sh update      # Sicherung, neue Images + git pull, Neustart; bei Fehler automatischer Rücksprung
+deploy/ops.sh rollback    # zurück auf den Stand vor dem letzten Update
+deploy/ops.sh backup      # .env, secrets/, conf/ und Einstellungen der Weboberfläche (letzte 10 in backups/)
+deploy/ops.sh log gui     # Logs (freeswitch oder gui)
+```
+
+Die Container laufen mit `read_only`, `no-new-privileges` und ohne Linux-Capabilities (FreeSWITCH nur mit den wenigen, die der Start braucht). Die Weboberfläche läuft in einem distroless-Image als Benutzer 10001. Die GitHub Action prüft jeden Push (fmt, clippy, Tests, shellcheck, XML) und legt die Images auf `ghcr.io/mozilla0/freeswitch-teams` und `ghcr.io/mozilla0/freeswitch-teams-gui` ab (Tags `latest`, Version, `sha-…`).
+
+```bash
 # Konsole
 docker exec -it freeswitch-teams fs_cli
 
@@ -256,7 +316,11 @@ Gesprächsfluss im Überblick:
 | Kein Ton | RTP-Ports in der Firewall, `PUBLIC_IP` falsch, NAT ohne 1:1-Weiterleitung |
 | Absender wird vom Provider abgelehnt | `PROVIDER_NUMBER_FORMAT` oder `PROVIDER_CALLER_ID_IN_FROM` anpassen; die Nummer muss zum Trunk gehören |
 | Weiterleitung schlägt fehl | Log nach «Weiterleitung» durchsuchen; Ziel und x-m/x-t-Parameter mit SIP-Trace prüfen |
-| Weboberfläche: Anmeldung klappt, danach wieder Login | Kein HTTPS, aber `GUI_COOKIE_SECURE=true` |
+| Weboberfläche: «Anmeldung ohne MFA ist nicht erlaubt» | Konto ohne MFA angemeldet; MFA registrieren oder Conditional Access mit MFA für die App einrichten |
+| Weboberfläche: «hat keine Rolle» | Benutzer/Gruppe in Entra ID der App-Rolle `SBC.Admin` oder `SBC.Reader` zuweisen |
+| Weboberfläche: AADSTS700027 / invalid_client | Zertifikat nicht (oder ein anderes) in der App-Registrierung hochgeladen; Fingerabdruck mit `deploy/ops.sh status` vergleichen |
+| Weboberfläche: AADSTS50011 (Redirect URI) | `GUI_PUBLIC_URL` stimmt nicht mit der Umleitungs-URI in der App-Registrierung überein |
+| Weboberfläche: nach der Anmeldung wieder Login | Seite wird nicht über `https://` aufgerufen (Secure-Cookie) oder `GUI_PUBLIC_URL` falsch |
 | Weboberfläche: Log bleibt leer | Reverse Proxy puffert Server-Sent Events |
 
 ## Bekannte Einschränkungen
@@ -285,15 +349,22 @@ conf/
   dialplan/sbc.xml    Gesprächslenkung
   templates/          Vorlagen für die erzeugten Teile
 gui/
-  Dockerfile          Weboberfläche (Rust)
-  src/                Server: Event Socket, API, Anmeldung, Einstellungen
-  web/                Oberfläche (HTML, CSS, JavaScript, ohne Abhängigkeiten)
+  Dockerfile          Weboberfläche (Rust, distroless)
+  src/                Server: Event Socket, API, Entra-ID-Anmeldung, Einstellungen, Version
+  web/                Oberfläche (HTML, CSS, JavaScript, Logo, Schrift Sora)
+deploy/
+  install.sh          Erstinstallation (interaktiv)
+  ops.sh              status | update | rollback | backup | log
 scripts/
   firewall.sh               nftables-Regeln
-  certbot-deploy-hook.sh    Hook für die Zertifikatserneuerung
+  certbot-deploy-hook.sh    Hook für die Zertifikatserneuerung (SIP/TLS)
+  gui-cert.sh               Zertifikat der Weboberfläche für Entra ID erzeugen
+  entra-app.ps1             App-Registrierung in Entra ID
   teams-setup.ps1           Teams-Konfiguration per PowerShell
+assets/                     Logo (SVG) und Entra-App-Logo (PNG 215×215)
+CHANGELOG.md                Änderungen; oberste Version = App-Version
 ```
 
 ## Lizenz
 
-FreeSWITCH steht unter der MPL 1.1. Die Konfiguration, Skripte und die Weboberfläche in diesem Repo dürfen frei verwendet und angepasst werden.
+FreeSWITCH steht unter der MPL 1.1, die Schrift Sora unter der SIL Open Font License 1.1 (`gui/web/fonts/OFL.txt`). Die Konfiguration, Skripte und die Weboberfläche in diesem Repo dürfen frei verwendet und angepasst werden.

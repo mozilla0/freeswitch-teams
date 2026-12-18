@@ -8,7 +8,7 @@
   <aliases/>
 
   <gateways>
-    <X-PRE-PROCESS cmd="include" data="/var/lib/freeswitch/generated/provider-gateway.xml"/>
+    <X-PRE-PROCESS cmd="include" data="/var/lib/freeswitch/work/generated/provider-gateway.xml"/>
   </gateways>
 
   <domains/>

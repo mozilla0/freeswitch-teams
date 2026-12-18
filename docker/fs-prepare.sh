@@ -4,8 +4,8 @@
 # Wird beim Start (entrypoint.sh) und beim Zertifikatswechsel (reload-tls.sh) aufgerufen.
 set -eu
 
-GEN_DIR=/var/lib/freeswitch/generated
-TLS_DIR=/var/lib/freeswitch/tls
+GEN_DIR=/var/lib/freeswitch/work/generated
+TLS_DIR=/var/lib/freeswitch/work/tls
 TPL_DIR=/etc/freeswitch/templates
 # Gemeinsames Verzeichnis mit der Weboberfläche
 SHARED_DIR=/var/lib/freeswitch-teams
@@ -58,9 +58,10 @@ prepare_tls() {
   cat "$tmp/chain.pem" /etc/ssl/certs/ca-certificates.crt > "$TLS_DIR/cafile.pem.new"
   mv "$TLS_DIR/agent.pem.new" "$TLS_DIR/agent.pem"
   mv "$TLS_DIR/cafile.pem.new" "$TLS_DIR/cafile.pem"
-  chown freeswitch:freeswitch "$TLS_DIR/agent.pem" "$TLS_DIR/cafile.pem"
+  # Erst Rechte, dann Besitzer (ohne CAP_FOWNER darf root fremde Dateien nicht mehr ändern)
   chmod 0600 "$TLS_DIR/agent.pem"
   chmod 0644 "$TLS_DIR/cafile.pem"
+  chown freeswitch:freeswitch "$TLS_DIR/agent.pem" "$TLS_DIR/cafile.pem"
 
   # Kurzinfo zum Zertifikat für die Weboberfläche
   if [ -d "$SHARED_DIR" ]; then
@@ -185,8 +186,12 @@ render_config() {
 
   # fs_cli-Konfiguration (nur im Container, für reload-tls.sh und docker exec)
   umask 077
-  printf '[default]\nhost => 127.0.0.1\nport => 8021\npassword => %s\n' "$ESL_PASSWORD" > /etc/fs_cli.conf
+  printf '[default]\nhost => 127.0.0.1\nport => 8021\npassword => %s\n' "$ESL_PASSWORD" > /run/freeswitch/fs_cli.conf
 }
+
+# Arbeitsverzeichnisse (tmpfs bei read_only)
+mkdir -p "$GEN_DIR" "$TLS_DIR" /run/freeswitch
+chown freeswitch:freeswitch "$GEN_DIR" "$TLS_DIR"
 
 case "${1:-all}" in
   all)    render_config; prepare_tls ;;

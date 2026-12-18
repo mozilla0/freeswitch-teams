@@ -1,22 +1,24 @@
 # Weboberfläche für den FreeSWITCH-Teams-SBC (Rust)
+# Build-Kontext ist das Repo-Wurzelverzeichnis (wegen CHANGELOG.md).
 FROM rust:1-bookworm AS build
-WORKDIR /src
-COPY Cargo.toml Cargo.lock ./
+ARG GIT_COMMIT=dev
+ARG BUILD_DATE=
+WORKDIR /src/gui
+COPY gui/Cargo.toml gui/Cargo.lock ./
 # Abhängigkeiten vorab bauen (Cache)
 RUN mkdir src && echo 'fn main() {}' > src/main.rs && cargo build --release && rm -rf src
-COPY src ./src
-COPY web ./web
-RUN touch src/main.rs && cargo build --release
+COPY CHANGELOG.md /src/CHANGELOG.md
+COPY gui/src ./src
+COPY gui/web ./web
+COPY gui/tests ./tests
+RUN touch src/main.rs && GIT_COMMIT="$GIT_COMMIT" BUILD_DATE="$BUILD_DATE" cargo build --release \
+ && mkdir -p /out/var/lib/freeswitch-teams
 
-FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
-    && rm -rf /var/lib/apt/lists/* \
-    && groupadd --system --gid 10001 sbcgui \
-    && useradd --system --uid 10001 --gid sbcgui --home-dir /nonexistent --shell /usr/sbin/nologin sbcgui \
-    && mkdir -p /var/lib/freeswitch-teams \
-    && chown sbcgui:sbcgui /var/lib/freeswitch-teams
-COPY --from=build /src/target/release/sbc-gui /usr/local/bin/sbc-gui
-USER sbcgui
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD curl -fsS "http://${GUI_BIND:-127.0.0.1:8088}/healthz" >/dev/null || exit 1
+# Laufzeit: distroless, ohne Shell, als nonroot (UID 10001)
+FROM gcr.io/distroless/cc-debian12:nonroot
+COPY --from=build /src/gui/target/release/sbc-gui /usr/local/bin/sbc-gui
+# Gemeinsames Verzeichnis mit FreeSWITCH (Volume sbc-shared), beschreibbar für die GUI
+COPY --from=build --chown=10001:10001 /out/var/lib/freeswitch-teams /var/lib/freeswitch-teams
+USER 10001:10001
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/usr/local/bin/sbc-gui", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/sbc-gui"]

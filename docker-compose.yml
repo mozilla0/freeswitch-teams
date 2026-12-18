@@ -1,21 +1,39 @@
+# Teams-SBC: FreeSWITCH und Weboberfläche
+# Images aus ghcr.io (Tag über IMAGE_TAG), lokal bauen mit «docker compose build».
+
 services:
   freeswitch:
+    image: ghcr.io/mozilla0/freeswitch-teams:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: docker/Dockerfile
-    image: freeswitch-teams:latest
     container_name: freeswitch-teams
     # Host-Netz: SIP und tausend RTP-Ports ohne Docker-NAT (sonst stimmt das SDP nicht)
     network_mode: host
     restart: unless-stopped
-    # Erlaubt FreeSWITCH, seine Threads höher zu priorisieren (besseres Audio unter Last)
-    cap_add:
-      - SYS_NICE
     env_file: .env
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    # Nur was der Start braucht: Dateien vorbereiten (root), danach läuft FreeSWITCH als Benutzer freeswitch.
+    # SYS_NICE erlaubt höhere Thread-Priorität (besseres Audio unter Last).
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETUID
+      - SETGID
+      - SYS_NICE
+    tmpfs:
+      - /tmp
+      - /run/freeswitch
+      - /var/log/freeswitch
+      - /var/lib/freeswitch/work
     volumes:
       # Konfiguration aus dem Repo – Änderungen brauchen nur einen Neustart, kein Rebuild
       - ./conf:/etc/freeswitch:ro
-      # Zertifikate (z. B. certbot); ganzes Verzeichnis wegen der Symlinks in live/
+      # Zertifikate für SIP/TLS (z. B. certbot); ganzes Verzeichnis wegen der Symlinks in live/
       - ${TLS_HOST_DIR:-/etc/letsencrypt}:${TLS_HOST_DIR:-/etc/letsencrypt}:ro
       - freeswitch-data:/var/lib/freeswitch/db
       # Gemeinsam mit der Weboberfläche: Einstellungen und Zertifikats-Info
@@ -31,17 +49,30 @@ services:
         max-size: "20m"
         max-file: "5"
 
-  # Weboberfläche (Rust). Lauscht standardmässig nur auf 127.0.0.1:8088 –
-  # von aussen über einen Reverse Proxy mit HTTPS (z. B. Pangolin, Traefik, Caddy) erreichbar machen.
+  # Weboberfläche (Rust). Anmeldung nur über Entra ID mit MFA.
+  # Lauscht auf GUI_BIND – von aussen nur über einen Reverse Proxy mit HTTPS erreichbar machen.
   gui:
+    image: ghcr.io/mozilla0/freeswitch-teams-gui:${IMAGE_TAG:-latest}
     build:
-      context: gui
-    image: freeswitch-teams-gui:latest
+      context: .
+      dockerfile: gui/Dockerfile
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-dev}
+        BUILD_DATE: ${BUILD_DATE:-}
     container_name: freeswitch-teams-gui
     # Host-Netz, damit der Event Socket auf 127.0.0.1:8021 erreichbar ist
     network_mode: host
     restart: unless-stopped
     env_file: .env
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp
+    secrets:
+      - entra_cert
     volumes:
       - sbc-shared:/var/lib/freeswitch-teams
     depends_on:
@@ -51,6 +82,11 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+secrets:
+  # Zertifikat + privater Schlüssel für die Anmeldung bei Entra ID (scripts/gui-cert.sh)
+  entra_cert:
+    file: ./secrets/entra.pem
 
 volumes:
   freeswitch-data:

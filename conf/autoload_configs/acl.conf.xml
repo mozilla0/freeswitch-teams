@@ -7,6 +7,6 @@
     </list>
 
     <!-- SIP-Provider, aus PROVIDER_ALLOWED_CIDRS erzeugt -->
-    <X-PRE-PROCESS cmd="include" data="/var/lib/freeswitch/generated/acl-provider.xml"/>
+    <X-PRE-PROCESS cmd="include" data="/var/lib/freeswitch/work/generated/acl-provider.xml"/>
   </network-lists>
 </configuration>

@@ -3,154 +3,194 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SBC – FreeSWITCH Teams</title>
+  <title>Teams SBC</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/app.css">
   <script src="/assets/app.js" defer></script>
 </head>
 <body>
   <!-- Anmeldung -->
   <main id="login-view" class="login" hidden>
-    <form id="login-form" class="card login-card" autocomplete="on">
-      <h1>SBC-Verwaltung</h1>
-      <p class="muted">FreeSWITCH für Microsoft Teams Direct Routing</p>
-      <label>Benutzername
-        <input name="username" autocomplete="username" required>
-      </label>
-      <label>Passwort
-        <input name="password" type="password" autocomplete="current-password" required>
-      </label>
-      <button type="submit" class="primary">Anmelden</button>
+    <div class="login-card">
+      <img src="/assets/logo.svg" alt="" class="login-logo" width="72" height="72">
+      <div class="eyebrow">Session Border Controller</div>
+      <h1>Teams SBC</h1>
+      <p class="lead">Verwaltung für FreeSWITCH mit Microsoft Teams Direct Routing.</p>
+      <a href="/auth/login" class="btn primary wide" id="login-button">Mit Microsoft 365 anmelden</a>
+      <p class="sub small">Anmeldung nur mit Mehrfaktor-Authentisierung und zugewiesener Rolle.</p>
       <p id="login-error" class="error" role="alert"></p>
-    </form>
+    </div>
   </main>
 
   <!-- Anwendung -->
-  <div id="app-view" hidden>
-    <header class="topbar">
-      <div class="brand">
-        <span class="logo" aria-hidden="true">◆</span>
+  <div id="app-view" class="shell" hidden>
+    <aside class="side">
+      <div class="side-head">
+        <img src="/assets/logo.svg" alt="" width="40" height="40">
         <div>
-          <div class="title">SBC-Verwaltung</div>
-          <div id="fqdn" class="subtitle"></div>
+          <div class="side-title">Teams SBC</div>
+          <div id="fqdn" class="side-sub"></div>
         </div>
       </div>
-      <nav class="tabs" aria-label="Bereiche">
+      <nav class="menu" aria-label="Bereiche">
         <button data-tab="overview" class="active">Übersicht</button>
         <button data-tab="calls">Gespräche <span id="calls-badge" class="badge" hidden></span></button>
         <button data-tab="log">Log</button>
         <button data-tab="settings">Einstellungen</button>
       </nav>
-      <button id="logout" class="ghost">Abmelden</button>
-    </header>
-
-    <div id="banner" class="banner" hidden></div>
-
-    <!-- Übersicht -->
-    <section id="tab-overview" class="tab">
-      <div class="grid">
-        <div class="card">
-          <h2>FreeSWITCH</h2>
-          <dl class="kv">
-            <dt>Version</dt><dd id="ov-version">–</dd>
-            <dt>Laufzeit</dt><dd id="ov-uptime">–</dd>
-            <dt>Gesprächsbeine</dt><dd id="ov-sessions">–</dd>
-            <dt>Spitze</dt><dd id="ov-peak">–</dd>
-          </dl>
+      <div class="side-foot">
+        <div class="user">
+          <div id="user-name" class="user-name"></div>
+          <div id="user-role" class="user-role"></div>
         </div>
-        <div class="card">
-          <h2>Zertifikat</h2>
-          <dl class="kv">
-            <dt>Name</dt><dd id="ov-cert-subject">–</dd>
-            <dt>Aussteller</dt><dd id="ov-cert-issuer">–</dd>
-            <dt>Gültig bis</dt><dd id="ov-cert-until">–</dd>
-          </dl>
+        <button id="logout" class="btn secondary small-btn">Abmelden</button>
+        <a href="#version" id="version-link" class="version-link">Version –</a>
+      </div>
+    </aside>
+
+    <div class="content">
+      <div id="banner" class="banner" hidden></div>
+
+      <!-- Übersicht -->
+      <section id="tab-overview" class="tab">
+        <header class="page-head">
+          <div class="eyebrow">Status</div>
+          <h1>Übersicht</h1>
+        </header>
+        <div class="grid">
+          <div class="card">
+            <h2>FreeSWITCH</h2>
+            <dl class="kv">
+              <dt>Version</dt><dd id="ov-version">–</dd>
+              <dt>Laufzeit</dt><dd id="ov-uptime">–</dd>
+              <dt>Gesprächsbeine</dt><dd id="ov-sessions">–</dd>
+              <dt>Spitze</dt><dd id="ov-peak">–</dd>
+            </dl>
+          </div>
+          <div class="card">
+            <h2>Zertifikat SIP/TLS</h2>
+            <dl class="kv">
+              <dt>Name</dt><dd id="ov-cert-subject">–</dd>
+              <dt>Aussteller</dt><dd id="ov-cert-issuer">–</dd>
+              <dt>Gültig bis</dt><dd id="ov-cert-until">–</dd>
+            </dl>
+          </div>
+          <div class="card admin-only">
+            <h2>Zertifikat Entra ID</h2>
+            <dl class="kv">
+              <dt>Name</dt><dd id="ov-entra-subject">–</dd>
+              <dt>SHA-1</dt><dd id="ov-entra-sha1" class="mono">–</dd>
+              <dt>Gültig bis</dt><dd id="ov-entra-until">–</dd>
+            </dl>
+          </div>
         </div>
-        <div class="card">
+
+        <div class="card admin-only">
           <h2>Aktionen</h2>
           <div class="actions">
-            <button data-action="register-provider">Provider neu registrieren</button>
-            <button data-action="reloadxml">Dialplan neu laden</button>
-            <button data-action="siptrace-on">SIP-Trace ein</button>
-            <button data-action="siptrace-off">SIP-Trace aus</button>
-            <button data-action="restart-teams" data-confirm="Profil «teams» neu starten? Laufende Teams-Gespräche werden getrennt.">Profil Teams neu starten</button>
-            <button data-action="restart-provider" data-confirm="Profil «provider» neu starten? Laufende Gespräche zum Provider werden getrennt.">Profil Provider neu starten</button>
+            <button class="btn secondary" data-action="register-provider">Provider neu registrieren</button>
+            <button class="btn secondary" data-action="reloadxml">Dialplan neu laden</button>
+            <button class="btn secondary" data-action="siptrace-on">SIP-Trace ein</button>
+            <button class="btn secondary" data-action="siptrace-off">SIP-Trace aus</button>
+            <button class="btn secondary" data-action="restart-teams" data-confirm="Profil «teams» neu starten? Laufende Teams-Gespräche werden getrennt.">Profil Teams neu starten</button>
+            <button class="btn secondary" data-action="restart-provider" data-confirm="Profil «provider» neu starten? Laufende Gespräche zum Provider werden getrennt.">Profil Provider neu starten</button>
           </div>
-          <p id="action-result" class="muted small"></p>
+          <p id="action-result" class="sub small"></p>
         </div>
-      </div>
 
-      <div class="card">
-        <h2>Gateways</h2>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr><th>Name</th><th>Profil</th><th>Ziel</th><th>Erreichbar</th><th>Registrierung</th><th>Ping</th><th>Anrufe ein/aus</th><th>Fehlgeschlagen ein/aus</th></tr>
-            </thead>
-            <tbody id="gateways"></tbody>
-          </table>
+        <div class="card">
+          <h2>Gateways</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Name</th><th>Profil</th><th>Ziel</th><th>Erreichbar</th><th>Registrierung</th><th>Ping</th><th>Anrufe ein/aus</th><th>Fehlgeschlagen ein/aus</th></tr>
+              </thead>
+              <tbody id="gateways"></tbody>
+            </table>
+          </div>
         </div>
-      </div>
 
-      <div class="card">
-        <h2>SIP-Profile</h2>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Profil</th><th>Adresse</th><th>Zustand</th></tr></thead>
-            <tbody id="profiles"></tbody>
-          </table>
+        <div class="card">
+          <h2>SIP-Profile</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Profil</th><th>Adresse</th><th>Zustand</th></tr></thead>
+              <tbody id="profiles"></tbody>
+            </table>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- Gespräche -->
-    <section id="tab-calls" class="tab" hidden>
-      <div class="card">
-        <h2>Aktive Gespräche</h2>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr><th>Beginn</th><th>Dauer</th><th>Richtung</th><th>Von</th><th>Nach</th><th>Zustand</th><th>Codec</th><th>SRTP</th><th></th></tr>
-            </thead>
-            <tbody id="calls"></tbody>
-          </table>
+      <!-- Gespräche -->
+      <section id="tab-calls" class="tab" hidden>
+        <header class="page-head">
+          <div class="eyebrow">Live</div>
+          <h1>Gespräche</h1>
+        </header>
+        <div class="card">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Beginn</th><th>Dauer</th><th>Richtung</th><th>Von</th><th>Nach</th><th>Zustand</th><th>Codec</th><th>SRTP</th><th class="admin-only"></th></tr>
+              </thead>
+              <tbody id="calls"></tbody>
+            </table>
+          </div>
+          <p id="calls-empty" class="sub">Keine aktiven Gespräche.</p>
         </div>
-        <p id="calls-empty" class="muted">Keine aktiven Gespräche.</p>
-      </div>
-    </section>
+      </section>
 
-    <!-- Log -->
-    <section id="tab-log" class="tab" hidden>
-      <div class="card log-card">
-        <div class="log-toolbar">
-          <h2>Log</h2>
-          <input id="log-filter" type="search" placeholder="Filtern …" aria-label="Log filtern">
-          <label class="check"><input id="log-pause" type="checkbox"> Anhalten</label>
-          <label class="check"><input id="log-follow" type="checkbox" checked> Mitlaufen</label>
-          <button id="log-clear" class="ghost">Leeren</button>
-          <span id="log-state" class="muted small"></span>
+      <!-- Log -->
+      <section id="tab-log" class="tab" hidden>
+        <header class="page-head">
+          <div class="eyebrow">Live</div>
+          <h1>Log</h1>
+        </header>
+        <div class="card log-card">
+          <div class="log-toolbar">
+            <input id="log-filter" type="search" placeholder="Filtern …" aria-label="Log filtern">
+            <label class="check"><input id="log-pause" type="checkbox"> Anhalten</label>
+            <label class="check"><input id="log-follow" type="checkbox" checked> Mitlaufen</label>
+            <button id="log-clear" class="btn secondary small-btn">Leeren</button>
+            <span id="log-state" class="sub small"></span>
+          </div>
+          <pre id="log" class="log" tabindex="0"></pre>
         </div>
-        <pre id="log" class="log" tabindex="0"></pre>
-      </div>
-    </section>
+      </section>
 
-    <!-- Einstellungen -->
-    <section id="tab-settings" class="tab" hidden>
-      <form id="settings-form" class="card">
-        <h2>Einstellungen</h2>
-        <p class="muted">
-          Werte aus der Weboberfläche haben Vorrang vor der <code>.env</code>. Sie werden erst wirksam,
-          wenn FreeSWITCH neu startet («Übernehmen»). FQDN, Ports und Zertifikat werden in der <code>.env</code> verwaltet.
-        </p>
-        <div id="settings-fields"></div>
-        <div class="form-actions">
-          <button type="submit" class="primary">Speichern</button>
-          <button type="button" id="apply-graceful">Übernehmen, sobald keine Gespräche laufen</button>
-          <button type="button" id="apply-now" class="danger">Sofort übernehmen</button>
-          <button type="button" id="settings-reset" class="ghost">Auf .env zurücksetzen</button>
-        </div>
-        <p id="settings-result" class="small" role="status"></p>
-      </form>
-    </section>
+      <!-- Einstellungen -->
+      <section id="tab-settings" class="tab" hidden>
+        <header class="page-head">
+          <div class="eyebrow">Konfiguration</div>
+          <h1>Einstellungen</h1>
+        </header>
+        <form id="settings-form" class="card">
+          <p class="lead">
+            Werte aus der Weboberfläche haben Vorrang vor der <code>.env</code>. Sie werden wirksam,
+            wenn FreeSWITCH neu startet («Übernehmen»). FQDN, Ports und Zertifikate werden in der <code>.env</code> verwaltet.
+          </p>
+          <p id="readonly-hint" class="hint" hidden>Nur lesen: Für Änderungen ist die Rolle SBC.Admin nötig.</p>
+          <div id="settings-fields"></div>
+          <div class="form-actions admin-only">
+            <button type="submit" class="btn primary">Speichern</button>
+            <button type="button" id="apply-graceful" class="btn secondary">Übernehmen, sobald kein Gespräch läuft</button>
+            <button type="button" id="apply-now" class="btn danger">Sofort übernehmen</button>
+            <button type="button" id="settings-reset" class="btn secondary">Auf .env zurücksetzen</button>
+          </div>
+          <p id="settings-result" class="small" role="status"></p>
+        </form>
+      </section>
+
+      <!-- Version -->
+      <section id="tab-version" class="tab" hidden>
+        <header class="page-head">
+          <div class="eyebrow">Über</div>
+          <h1>Version</h1>
+          <p id="build-info" class="sub"></p>
+        </header>
+        <div id="changelog"></div>
+      </section>
+    </div>
   </div>
 </body>
 </html>

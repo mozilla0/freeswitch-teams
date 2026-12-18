@@ -28,7 +28,10 @@ impl fmt::Display for EslError {
         match self {
             EslError::Io(e) => write!(f, "Verbindung zu FreeSWITCH fehlgeschlagen: {e}"),
             EslError::Timeout => write!(f, "FreeSWITCH antwortet nicht"),
-            EslError::Auth => write!(f, "Anmeldung am Event Socket abgelehnt (ESL_PASSWORD prüfen)"),
+            EslError::Auth => write!(
+                f,
+                "Anmeldung am Event Socket abgelehnt (ESL_PASSWORD prüfen)"
+            ),
             EslError::Protocol(m) => write!(f, "Unerwartete Antwort von FreeSWITCH: {m}"),
             EslError::Disconnected => write!(f, "FreeSWITCH hat die Verbindung getrennt"),
         }
@@ -48,7 +51,10 @@ pub struct Message {
 
 impl Message {
     pub fn content_type(&self) -> &str {
-        self.headers.get("Content-Type").map(String::as_str).unwrap_or("")
+        self.headers
+            .get("Content-Type")
+            .map(String::as_str)
+            .unwrap_or("")
     }
 }
 
@@ -64,7 +70,10 @@ impl Connection {
             .map_err(|_| EslError::Timeout)??;
         stream.set_nodelay(true)?;
         let (r, w) = stream.into_split();
-        let mut conn = Self { reader: BufReader::new(r), writer: w };
+        let mut conn = Self {
+            reader: BufReader::new(r),
+            writer: w,
+        };
 
         let greeting = conn.read_message_timeout().await?;
         if greeting.content_type() != "auth/request" {
@@ -81,14 +90,20 @@ impl Connection {
 
     pub async fn send(&mut self, cmd: &str) -> Result<(), EslError> {
         if cmd.contains('\n') || cmd.contains('\r') {
-            return Err(EslError::Protocol("Befehl enthält einen Zeilenumbruch".into()));
+            return Err(EslError::Protocol(
+                "Befehl enthält einen Zeilenumbruch".into(),
+            ));
         }
-        self.writer.write_all(format!("{cmd}\n\n").as_bytes()).await?;
+        self.writer
+            .write_all(format!("{cmd}\n\n").as_bytes())
+            .await?;
         Ok(())
     }
 
     async fn read_message_timeout(&mut self) -> Result<Message, EslError> {
-        timeout(IO_TIMEOUT, self.read_message()).await.map_err(|_| EslError::Timeout)?
+        timeout(IO_TIMEOUT, self.read_message())
+            .await
+            .map_err(|_| EslError::Timeout)?
     }
 
     /// Liest eine Nachricht (Header bis Leerzeile, danach Content-Length Bytes).
@@ -114,7 +129,10 @@ impl Connection {
         }
 
         let mut body = String::new();
-        if let Some(len) = headers.get("Content-Length").and_then(|v| v.parse::<usize>().ok()) {
+        if let Some(len) = headers
+            .get("Content-Length")
+            .and_then(|v| v.parse::<usize>().ok())
+        {
             if len > MAX_BODY {
                 return Err(EslError::Protocol("Antwort zu gross".into()));
             }

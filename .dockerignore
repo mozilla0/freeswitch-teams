@@ -1,0 +1,4 @@
+.git
+gui/target
+secrets
+.env

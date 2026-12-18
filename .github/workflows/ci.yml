@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust-Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: gui
+
+      - name: Weboberfläche prüfen (fmt, clippy, test)
+        working-directory: gui
+        run: |
+          cargo fmt --check
+          cargo clippy --release -- -D warnings
+          cargo test --release
+
+      - name: Shell-Skripte prüfen
+        run: |
+          sudo apt-get install -y shellcheck >/dev/null
+          shellcheck -S warning docker/*.sh scripts/*.sh deploy/*.sh
+
+      - name: FreeSWITCH-Konfiguration prüfen (XML)
+        run: |
+          for f in $(find conf -name '*.xml'); do xmllint --noout "$f"; done
+
+      - name: Version im Changelog = Cargo-Version
+        run: |
+          changelog=$(grep -m1 -oP '^## \[\K[0-9]+\.[0-9]+\.[0-9]+' CHANGELOG.md)
+          cargo=$(grep -m1 -oP '^version = "\K[^"]+' gui/Cargo.toml)
+          echo "CHANGELOG $changelog / Cargo $cargo"
+          test "$changelog" = "$cargo"
+
+  images:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - image: freeswitch-teams
+            dockerfile: docker/Dockerfile
+          - image: freeswitch-teams-gui
+            dockerfile: gui/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version und Build-Angaben
+        id: meta
+        run: |
+          echo "version=$(grep -m1 -oP '^## \[\K[0-9]+\.[0-9]+\.[0-9]+' CHANGELOG.md)" >> "$GITHUB_OUTPUT"
+          echo "commit=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image bauen und hochladen
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: ${{ github.ref == 'refs/heads/main' }}
+          build-args: |
+            GIT_COMMIT=${{ steps.meta.outputs.commit }}
+            BUILD_DATE=${{ steps.meta.outputs.date }}
+          tags: |
+            ghcr.io/mozilla0/${{ matrix.image }}:latest
+            ghcr.io/mozilla0/${{ matrix.image }}:${{ steps.meta.outputs.version }}
+            ghcr.io/mozilla0/${{ matrix.image }}:sha-${{ steps.meta.outputs.commit }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
