@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.3.1] – 2026-12-18
+
+### Behoben
+
+- CI: `xmllint` wird installiert. Bisher brach der Lauf bei der XML-Prüfung ab, und es wurden keine Images nach ghcr.io veröffentlicht
+
 ## [0.3.0] – 2026-12-18
 
 ### Neu
