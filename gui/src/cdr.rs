@@ -51,12 +51,52 @@ pub struct Record {
     /// Ton-Problem während des Gesprächs (leer = keines festgestellt)
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub audio: String,
+    /// Wie das Gespräch auf der A-Seite endete (recv_bye, send_bye, recv_cancel, …)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub hangup_by: String,
+    /// Eingehende Seite
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a: Option<Leg>,
+    /// Ausgehende Seite (fehlt, wenn das Gespräch nicht weitergeleitet wurde)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub b: Option<Leg>,
 }
 
 pub struct CdrStore {
     dir: PathBuf,
     retention_days: u32,
     write_lock: Mutex<()>,
+    /// Beendete A-Seiten, die noch kurz auf die Angaben der B-Seite warten
+    pending: Mutex<Vec<(Record, std::time::Instant)>>,
+    /// Angaben beendeter B-Seiten (UUID der A-Seite -> Seite)
+    b_legs: Mutex<HashMap<String, (Leg, std::time::Instant)>>,
+}
+
+/// Wie lange eine A-Seite auf die B-Seite wartet, bevor sie gespeichert wird
+const MERGE_WAIT: Duration = Duration::from_secs(3);
+
+/// Angaben zu einer Gesprächsseite (Provider oder Teams)
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct Leg {
+    /// provider | teams
+    pub side: String,
+    /// IP-Adresse der Gegenstelle (SIP)
+    pub ip: String,
+    /// User-Agent bzw. Server-Header der Gegenstelle
+    pub user_agent: String,
+    /// Verwendetes Gateway (z. B. msteams2)
+    pub gateway: String,
+    pub call_id: String,
+    pub codec_in: String,
+    pub codec_out: String,
+    pub srtp: bool,
+    pub rx_packets: u64,
+    pub tx_packets: u64,
+    /// Fehlende oder verspätete Pakete (Empfang)
+    pub rx_flaws: u64,
+    /// MOS des empfangenen Tons (1–4,5; 0 = unbekannt)
+    pub mos: f64,
 }
 
 impl CdrStore {
@@ -65,6 +105,8 @@ impl CdrStore {
             dir: cfg.cdr_dir.clone(),
             retention_days: cfg.cdr_retention_days.min(MAX_RETENTION_DAYS),
             write_lock: Mutex::new(()),
+            pending: Mutex::new(Vec::new()),
+            b_legs: Mutex::new(HashMap::new()),
         })
     }
 
@@ -131,6 +173,14 @@ impl CdrStore {
                 tokio::time::sleep(Duration::from_secs(300)).await;
             }
         });
+        // Gesprächseinträge mit den Angaben der B-Seite zusammenführen und speichern
+        let store = Arc::clone(self);
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                store.flush(false).await;
+            }
+        });
         // Ereignisse von FreeSWITCH
         let store = Arc::clone(self);
         tokio::spawn(async move {
@@ -158,9 +208,34 @@ impl CdrStore {
             let ev = parse_event(&msg.body);
             if let Some(mut rec) = record_from_event(&ev) {
                 rec.audio = media.take_issue(&rec.uuid).await;
-                if let Err(e) = self.append(&rec).await {
-                    tracing::warn!("Anrufverlauf schreiben: {e}");
-                }
+                self.pending
+                    .lock()
+                    .await
+                    .push((rec, std::time::Instant::now()));
+            } else if let Some((a_uuid, leg)) = b_leg_from_event(&ev) {
+                let mut b = self.b_legs.lock().await;
+                b.retain(|_, (_, t)| t.elapsed() < Duration::from_secs(120));
+                b.insert(a_uuid, (leg, std::time::Instant::now()));
+            }
+        }
+    }
+
+    /// Wartende Einträge speichern (alle bei `all`, sonst nur die genug alten)
+    async fn flush(&self, all: bool) {
+        let ready: Vec<Record> = {
+            let mut p = self.pending.lock().await;
+            let (ready, wait): (Vec<_>, Vec<_>) = p
+                .drain(..)
+                .partition(|(_, t)| all || t.elapsed() >= MERGE_WAIT);
+            *p = wait;
+            ready.into_iter().map(|(r, _)| r).collect()
+        };
+        for mut rec in ready {
+            if let Some((leg, _)) = self.b_legs.lock().await.remove(&rec.uuid) {
+                rec.b = Some(leg);
+            }
+            if let Err(e) = self.append(&rec).await {
+                tracing::warn!("Anrufverlauf schreiben: {e}");
             }
         }
     }
@@ -342,7 +417,53 @@ pub fn record_from_event(ev: &HashMap<String, String>) -> Option<Record> {
         uuid: g("Unique-ID").to_string(),
         recorded: g("variable_sbc_record") == "true",
         audio: String::new(),
+        hangup_by: g("variable_sip_hangup_disposition").to_string(),
+        a: Some(leg_from_event(ev)),
+        b: None,
     })
+}
+
+/// Angaben einer Gesprächsseite aus CHANNEL_HANGUP_COMPLETE
+pub fn leg_from_event(ev: &HashMap<String, String>) -> Leg {
+    let g = |k: &str| ev.get(k).map(String::as_str).unwrap_or("");
+    let n = |k: &str| g(k).parse::<f64>().unwrap_or(0.0);
+    let profile = g("variable_sofia_profile_name");
+    let side = match profile {
+        "teams" | "provider" => profile.to_string(),
+        _ => crate::media::side_of(g("Channel-Name")).to_string(),
+    };
+    Leg {
+        side,
+        ip: [g("variable_sip_network_ip"), g("variable_sip_reply_host")]
+            .into_iter()
+            .find(|v| !v.is_empty())
+            .unwrap_or("")
+            .to_string(),
+        user_agent: g("variable_sip_user_agent").chars().take(120).collect(),
+        gateway: g("variable_sip_gateway_name").to_string(),
+        call_id: g("variable_sip_call_id").to_string(),
+        codec_in: g("variable_read_codec").to_string(),
+        codec_out: g("variable_write_codec").to_string(),
+        srtp: g("variable_rtp_secure_media_confirmed") == "true"
+            || g("variable_rtp_secure_media_confirmed_audio") == "true"
+            || !g("variable_rtp_has_crypto").is_empty(),
+        rx_packets: n("variable_rtp_audio_in_packet_count") as u64,
+        tx_packets: n("variable_rtp_audio_out_packet_count") as u64,
+        rx_flaws: n("variable_rtp_audio_in_flaw_total") as u64,
+        mos: n("variable_rtp_audio_in_mos"),
+    }
+}
+
+/// B-Seite eines weitergeleiteten Gesprächs (ausgehender Kanal, von der A-Seite erzeugt)
+pub fn b_leg_from_event(ev: &HashMap<String, String>) -> Option<(String, Leg)> {
+    let g = |k: &str| ev.get(k).map(String::as_str).unwrap_or("");
+    if g("Event-Name") != "CHANNEL_HANGUP_COMPLETE" || g("Call-Direction") != "outbound" {
+        return None;
+    }
+    let a = [g("variable_originator"), g("Other-Leg-Unique-ID")]
+        .into_iter()
+        .find(|v| !v.is_empty())?;
+    Some((a.to_string(), leg_from_event(ev)))
 }
 
 #[cfg(test)]
@@ -419,6 +540,9 @@ mod tests {
             uuid: String::new(),
             recorded: false,
             audio: String::new(),
+            hangup_by: String::new(),
+            a: None,
+            b: None,
         };
         assert!(is_foreign_outbound(&r, "+41"));
         r.to = "0049301234".into();
@@ -455,6 +579,9 @@ mod tests {
             uuid: String::new(),
             recorded: false,
             audio: String::new(),
+            hangup_by: String::new(),
+            a: None,
+            b: None,
         };
         let recent = mk(now.timestamp() - 3600);
         let old = mk(now.timestamp() - 40 * 86_400);

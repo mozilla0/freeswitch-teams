@@ -490,9 +490,18 @@ function renderHistory() {
   $("#history-empty").hidden = rows.length > 0;
   $$("#tab-history .node-col").forEach((n) => { n.hidden = clusterRole !== "primary"; });
   $("#history-count").textContent = rows.length ? `${numCH(rows.length)} Gespräche` : "";
-  $("#history").replaceChildren(...rows.map((c) => {
+  const cols = clusterRole === "primary" ? 8 : 7;
+  $("#history").replaceChildren(...rows.flatMap((c) => {
     const start = new Date(c.start * 1000);
-    return el("tr", {},
+    const key = c.uuid || `${c.start}-${c.from}`;
+    const open = historyOpen.has(key);
+    const toggle = () => {
+      if (historyOpen.has(key)) historyOpen.delete(key); else historyOpen.add(key);
+      renderHistory();
+    };
+    const row = el("tr", { class: "history-row" + (open ? " open" : ""), tabindex: "0", "aria-expanded": String(open),
+      title: "Klicken für Details", onclick: toggle,
+      onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } } },
       clusterRole === "primary" ? el("td", { text: c.node || "–" }) : null,
       el("td", { text: `${dateCH(start)} ${timeCH(start)}` }),
       el("td", { text: DIRECTIONS[c.direction] || "–" }),
@@ -503,11 +512,113 @@ function renderHistory() {
         c.audio ? pill(c.audio, "bad") : null),
       el("td", { text: c.codec || "–" }),
     );
+    return open ? [row, el("tr", { class: "history-detail" }, el("td", { colspan: String(cols) }, historyDetail(c)))] : [row];
   }));
+}
+
+const historyOpen = new Set();
+
+// Wer hat aufgelegt? (Sicht der eingehenden Seite)
+const HANGUP_BY = {
+  recv_bye: "Anrufer",
+  recv_cancel: "Anrufer (vor der Annahme)",
+  send_bye: "Angerufener bzw. SBC",
+  send_refuse: "Abgewiesen (SBC oder Ziel)",
+  send_cancel: "SBC (Abbruch)",
+};
+
+const SIDE_LABEL = { provider: "Provider", teams: "Teams" };
+
+function legValue(leg, k) {
+  if (!leg) return "–";
+  const v = leg[k];
+  switch (k) {
+    case "srtp": return v ? "ja (SRTP)" : "nein";
+    case "mos": return v ? `${String(v.toFixed(1)).replace(".", ",")} ${v >= 4 ? "(gut)" : v >= 3.6 ? "(ordentlich)" : "(schlecht)"}` : "–";
+    case "rx_packets": case "tx_packets": return numCH(v || 0);
+    case "rx_flaws": {
+      if (!leg.rx_packets) return "–";
+      const pct = (100 * (v || 0)) / leg.rx_packets;
+      return `${numCH(v || 0)} (${pct.toFixed(1).replace(".", ",")} %)`;
+    }
+    default: return v || "–";
+  }
+}
+
+function historyDetail(c) {
+  // Spalten immer Provider | Teams, egal welche Seite angerufen hat
+  const legs = [c.a, c.b].filter(Boolean);
+  const bySide = (s) => legs.find((l) => l.side === s);
+  const p = bySide("provider") || (c.direction === "provider-teams" ? c.a : c.b);
+  const t = bySide("teams") || (c.direction === "teams-provider" ? c.a : c.b);
+  const ring = c.answer > 0 ? c.answer - c.start : c.end - c.start;
+  const general = [
+    ["Beginn", `${dateCH(new Date(c.start * 1000))} ${timeCH(new Date(c.start * 1000))}`],
+    [c.answer > 0 ? "Bis zur Annahme" : "Dauer bis Abbruch", `${ring} s`],
+    ["Gesprächsdauer", c.answer > 0 ? clock(c.billsec) : "nicht angenommen"],
+    ["Aufgelegt von", HANGUP_BY[c.hangup_by] || c.hangup_by || "–"],
+    ["Ergebnis", [c.cause, c.sip_status && `SIP ${c.sip_status}`].filter(Boolean).join(" · ") || "–"],
+    ["Ton", c.audio || (legs.length ? "keine Auffälligkeit" : "–")],
+    ["Aufgezeichnet", c.recorded ? "ja" : "nein"],
+    ["UUID", c.uuid || "–"],
+  ];
+  const legRows = [
+    ["IP-Adresse", "ip"],
+    ["Gegenstelle", "user_agent"],
+    ["Gateway", "gateway"],
+    ["SIP Call-ID", "call_id"],
+    ["Codec empfangen", "codec_in"],
+    ["Codec gesendet", "codec_out"],
+    ["Verschlüsselt", "srtp"],
+    ["Pakete empfangen", "rx_packets"],
+    ["Pakete gesendet", "tx_packets"],
+    ["Verloren/verspätet", "rx_flaws"],
+    ["Sprachqualität (MOS)", "mos"],
+  ];
+  const kv = el("dl", { class: "detail-kv" }, ...general.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })]));
+  const table = legs.length ? el("table", { class: "detail-legs" },
+    el("thead", {}, el("tr", {}, el("th", { text: "" }), el("th", { text: "Provider-Seite" }), el("th", { text: "Teams-Seite" }))),
+    el("tbody", {}, ...legRows.map(([label, k]) => el("tr", {},
+      el("th", { text: label, scope: "row" }), el("td", { text: legValue(p, k) }), el("td", { text: legValue(t, k) })))),
+  ) : el("p", { class: "sub small", text: "Keine Angaben zu den Gesprächsseiten (Eintrag aus einer älteren Version)." });
+  return el("div", { class: "detail" }, kv, table);
+}
+
+// Verlauf als CSV (Excel-tauglich: Semikolon, UTF-8 mit BOM)
+function exportHistory() {
+  const q = $("#history-filter").value.replace(/\s/g, "");
+  const rows = q ? historyRows.filter((c) => (c.from || "").includes(q) || (c.to || "").includes(q)) : historyRows;
+  const side = (c, s) => [c.a, c.b].filter(Boolean).find((l) => l.side === s) || {};
+  const head = ["Knoten", "Beginn", "Angenommen", "Ende", "Dauer (s)", "Richtung", "Von", "Nach", "Ergebnis", "SIP-Status",
+    "Aufgelegt von", "Codec", "Ton", "Aufgezeichnet",
+    "Provider IP", "Provider Gegenstelle", "Provider Pakete empfangen", "Provider verloren", "Provider MOS",
+    "Teams IP", "Teams Gateway", "Teams Pakete empfangen", "Teams verloren", "Teams MOS", "Teams SRTP", "Call-ID", "UUID"];
+  const iso = (t) => (t ? `${dateCH(new Date(t * 1000))} ${timeCH(new Date(t * 1000))}` : "");
+  const lines = rows.map((c) => {
+    const p = side(c, "provider"); const t = side(c, "teams");
+    return [c.node, iso(c.start), iso(c.answer), iso(c.end), c.billsec, DIRECTIONS[c.direction] || c.direction, c.from, c.to,
+      c.cause, c.sip_status, HANGUP_BY[c.hangup_by] || c.hangup_by, c.codec, c.audio, c.recorded ? "ja" : "nein",
+      p.ip, p.user_agent, p.rx_packets, p.rx_flaws, p.mos, t.ip, t.gateway, t.rx_packets, t.rx_flaws, t.mos,
+      t.srtp === undefined ? "" : (t.srtp ? "ja" : "nein"), c.call_id, c.uuid];
+  });
+  const esc = (v) => {
+    const s = v === undefined || v === null ? "" : String(v);
+    // Formeln in Excel verhindern
+    const safe = /^[=+\-@]/.test(s) && !/^\+\d/.test(s) ? `'${s}` : s;
+    return /[;"\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+  };
+  const csv = "\ufeff" + [head, ...lines].map((r) => r.map(esc).join(";")).join("\r\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const a = el("a", { href: url, download: `anrufverlauf-${new Date().toISOString().slice(0, 10)}.csv` });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 $("#history-days").addEventListener("change", loadHistory);
 $("#history-filter").addEventListener("input", renderHistory);
+$("#history-export").addEventListener("click", exportHistory);
 
 // ---------------------------------------------------------------------------
 // Log

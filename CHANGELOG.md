@@ -2,7 +2,14 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
-## [0.11.0] – 2026-12-18
+## [0.12.0] – 2026-12-18
+
+### Neu
+
+- Anrufverlauf mit Details: Ein Klick auf ein Gespräch zeigt pro Seite (Provider und Teams) IP-Adresse, Gegenstelle (User-Agent), Gateway, SIP Call-ID, Codecs, Verschlüsselung, Paketzahlen, verlorene bzw. verspätete Pakete und die Sprachqualität (MOS), dazu Zeit bis zur Annahme und wer aufgelegt hat
+- Anrufverlauf als CSV exportieren (für Excel: Semikolon, UTF-8)
+
+ – 2026-12-18
 
 ### Neu
 

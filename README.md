@@ -163,7 +163,7 @@ Die Weboberfläche ist ein eigener Container (`gui`), geschrieben in Rust (axum)
 
 ### Anrufverlauf
 
-Die Weboberfläche speichert zu jedem beendeten Gespräch die Metadaten: Beginn, Ende, Dauer, Richtung, Nummern, Ergebnis (Hangup-Cause, SIP-Status), Codec und SIP Call-ID. Inhalte oder Ton werden nie aufgezeichnet.
+Die Weboberfläche speichert zu jedem beendeten Gespräch die Metadaten: Beginn, Ende, Dauer, Richtung, Nummern, Ergebnis (Hangup-Cause, SIP-Status), wer aufgelegt hat, Codec und SIP Call-ID, dazu pro Seite (Provider und Teams) IP-Adresse, Gegenstelle (User-Agent), Gateway, Codecs, Verschlüsselung, Paketzahlen, verlorene Pakete und Sprachqualität (MOS). Ein Klick auf ein Gespräch zeigt diese Details; «Als CSV exportieren» lädt die angezeigten Einträge herunter. Gesprächsinhalte werden im Verlauf nie gespeichert.
 
 - Ablage: Docker-Volume `sbc-shared`, eine Datei pro Tag (`cdr/JJJJ-MM-TT.jsonl`, nur für den Container-Benutzer lesbar)
 - Aufbewahrung: `CDR_RETENTION_DAYS` in der `.env`, Standard und Höchstwert **30 Tage**, `0` schaltet den Verlauf aus. Ältere Tagesdateien löscht die Weboberfläche automatisch
