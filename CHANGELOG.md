@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.15.0] – 2026-12-18
+
+### Neu
+
+- Weboberfläche in Deutsch, Englisch, Französisch und Italienisch, Sprachwahl unten in der Seitenleiste und auf der Anmeldeseite (Vorgabe aus dem Browser, Wahl bleibt gespeichert). Einstellungen samt Erklärungen, Meldungen des Servers und CSV-Export sind übersetzt.
+
 ## [0.14.1] – 2026-12-18
 
 ### Behoben

@@ -32,6 +32,7 @@ use tokio::sync::Mutex;
 
 const INDEX_HTML: &str = include_str!("../web/index.html");
 const APP_JS: &str = include_str!("../web/app.js");
+const I18N_JS: &str = include_str!("../web/i18n.js");
 const APP_CSS: &str = include_str!("../web/app.css");
 const LOGO_SVG: &str = include_str!("../web/logo.svg");
 const FONT_400: &[u8] = include_bytes!("../web/fonts/sora-latin-400-normal.woff2");
@@ -49,6 +50,13 @@ async fn app_js() -> impl IntoResponse {
     (
         [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
         APP_JS,
+    )
+}
+
+async fn i18n_js() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        I18N_JS,
     )
 }
 
@@ -215,6 +223,7 @@ async fn main() {
         .route("/", get(index))
         .route("/login", get(index))
         .route("/assets/app.js", get(app_js))
+        .route("/assets/i18n.js", get(i18n_js))
         .route("/assets/app.css", get(app_css))
         .route("/assets/logo.svg", get(logo))
         .route("/favicon.svg", get(logo))

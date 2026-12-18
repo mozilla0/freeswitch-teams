@@ -6,6 +6,7 @@
   <title>Teams SBC</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/app.css">
+  <script src="/assets/i18n.js" defer></script>
   <script src="/assets/app.js" defer></script>
 </head>
 <body>
@@ -15,9 +16,12 @@
       <img src="/assets/logo.svg" alt="" class="login-logo" width="72" height="72">
       <div class="eyebrow">Session Border Controller</div>
       <h1>Teams SBC</h1>
-      <p class="lead">Verwaltung für FreeSWITCH mit Microsoft Teams Direct Routing.</p>
-      <a href="/auth/login" class="btn primary wide" id="login-button">Mit Microsoft 365 anmelden</a>
-      <p class="sub small">Anmeldung nur mit Mehrfaktor-Authentisierung und zugewiesener Rolle.</p>
+      <p class="lead" data-i18n="login.lead">Verwaltung für FreeSWITCH mit Microsoft Teams Direct Routing.</p>
+      <a href="/auth/login" class="btn primary wide" id="login-button" data-i18n="login.button">Mit Microsoft 365 anmelden</a>
+      <p class="sub small" data-i18n="login.note">Anmeldung nur mit Mehrfaktor-Authentisierung und zugewiesener Rolle.</p>
+      <label class="lang-pick"><span data-i18n="lang.label">Sprache</span>
+        <select class="lang-select"><option value="de">Deutsch</option><option value="en">English</option><option value="fr">Français</option><option value="it">Italiano</option></select>
+      </label>
       <p id="login-error" class="error" role="alert"></p>
     </div>
   </main>
@@ -32,19 +36,22 @@
           <div id="fqdn" class="side-sub"></div>
         </div>
       </div>
-      <nav class="menu" aria-label="Bereiche">
-        <button data-tab="overview" class="active">Übersicht</button>
-        <button data-tab="calls">Gespräche <span id="calls-badge" class="badge" hidden></span></button>
-        <button data-tab="history" class="admin-only">Verlauf</button>
-        <button data-tab="log" class="admin-only">Log</button>
-        <button data-tab="settings">Einstellungen</button>
+      <nav class="menu" aria-label="Bereiche" data-i18n-aria-label="nav.label">
+        <button data-tab="overview" class="active" data-i18n="nav.overview">Übersicht</button>
+        <button data-tab="calls"><span data-i18n="nav.calls">Gespräche</span> <span id="calls-badge" class="badge" hidden></span></button>
+        <button data-tab="history" class="admin-only" data-i18n="nav.history">Verlauf</button>
+        <button data-tab="log" class="admin-only" data-i18n="nav.log">Log</button>
+        <button data-tab="settings" data-i18n="nav.settings">Einstellungen</button>
       </nav>
       <div class="side-foot">
         <div class="user">
           <div id="user-name" class="user-name"></div>
           <div id="user-role" class="user-role"></div>
         </div>
-        <button id="logout" class="btn secondary small-btn">Abmelden</button>
+        <button id="logout" class="btn secondary small-btn" data-i18n="logout">Abmelden</button>
+        <label class="lang-pick"><span class="sr-only" data-i18n="lang.label">Sprache</span>
+          <select class="lang-select"><option value="de">Deutsch</option><option value="en">English</option><option value="fr">Français</option><option value="it">Italiano</option></select>
+        </label>
         <a href="#version" id="version-link" class="version-link">Version –</a>
       </div>
     </aside>
@@ -55,53 +62,53 @@
       <!-- Übersicht -->
       <section id="tab-overview" class="tab">
         <header class="page-head">
-          <div class="eyebrow">Status</div>
-          <h1>Übersicht</h1>
+          <div class="eyebrow" data-i18n="ov.eyebrow">Status</div>
+          <h1 data-i18n="ov.title">Übersicht</h1>
         </header>
         <div class="grid">
           <div class="card">
             <h2>FreeSWITCH</h2>
             <dl class="kv">
-              <dt>Version</dt><dd id="ov-version">–</dd>
-              <dt>Laufzeit</dt><dd id="ov-uptime">–</dd>
-              <dt>Gespräche</dt><dd id="ov-sessions">–</dd>
-              <dt>Höchstwert</dt><dd id="ov-peak">–</dd>
+              <dt data-i18n="ov.version">Version</dt><dd id="ov-version">–</dd>
+              <dt data-i18n="ov.uptime">Laufzeit</dt><dd id="ov-uptime">–</dd>
+              <dt data-i18n="ov.calls">Gespräche</dt><dd id="ov-sessions">–</dd>
+              <dt data-i18n="ov.peak">Höchstwert</dt><dd id="ov-peak">–</dd>
             </dl>
           </div>
           <div class="card">
-            <h2>Zertifikat SIP/TLS</h2>
+            <h2 data-i18n="ov.certSip">Zertifikat SIP/TLS</h2>
             <dl class="kv">
-              <dt>Name</dt><dd id="ov-cert-subject">–</dd>
-              <dt>Aussteller</dt><dd id="ov-cert-issuer">–</dd>
-              <dt>Gültig bis</dt><dd id="ov-cert-until">–</dd>
+              <dt data-i18n="ov.name">Name</dt><dd id="ov-cert-subject">–</dd>
+              <dt data-i18n="ov.issuer">Aussteller</dt><dd id="ov-cert-issuer">–</dd>
+              <dt data-i18n="ov.validUntil">Gültig bis</dt><dd id="ov-cert-until">–</dd>
             </dl>
           </div>
           <div class="card admin-only">
-            <h2>Zertifikat Entra ID</h2>
+            <h2 data-i18n="ov.certEntra">Zertifikat Entra ID</h2>
             <dl class="kv">
-              <dt>Name</dt><dd id="ov-entra-subject">–</dd>
+              <dt data-i18n="ov.name">Name</dt><dd id="ov-entra-subject">–</dd>
               <dt>SHA-1</dt><dd id="ov-entra-sha1" class="mono">–</dd>
-              <dt>Gültig bis</dt><dd id="ov-entra-until">–</dd>
+              <dt data-i18n="ov.validUntil">Gültig bis</dt><dd id="ov-entra-until">–</dd>
             </dl>
           </div>
         </div>
 
         <div id="recording-card" class="card" hidden>
-          <h2>Gesprächsaufzeichnung</h2>
+          <h2 data-i18n="ov.recording">Gesprächsaufzeichnung</h2>
           <dl class="kv">
-            <dt>Upload-Ziel</dt><dd id="rec-target">–</dd>
-            <dt>Noch nicht übertragen</dt><dd id="rec-pending">–</dd>
-            <dt>Letzter Upload</dt><dd id="rec-last">–</dd>
-            <dt>Letzter Fehler</dt><dd id="rec-error">–</dd>
+            <dt data-i18n="ov.recTarget">Upload-Ziel</dt><dd id="rec-target">–</dd>
+            <dt data-i18n="ov.recPending">Noch nicht übertragen</dt><dd id="rec-pending">–</dd>
+            <dt data-i18n="ov.recLast">Letzter Upload</dt><dd id="rec-last">–</dd>
+            <dt data-i18n="ov.recError">Letzter Fehler</dt><dd id="rec-error">–</dd>
           </dl>
         </div>
 
         <div id="cluster-card" class="card" hidden>
-          <h2>Knoten (Hochverfügbarkeit)</h2>
+          <h2 data-i18n="ov.cluster">Knoten (Hochverfügbarkeit)</h2>
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>Knoten</th><th>Rolle</th><th>Erreichbar</th><th>Version</th><th>Laufzeit</th><th>Gespräche</th><th>Teams-Gateways</th><th>Provider</th><th>Einstellungen</th></tr>
+                <tr><th data-i18n="ov.node">Knoten</th><th data-i18n="ov.role">Rolle</th><th data-i18n="ov.reachable">Erreichbar</th><th data-i18n="ov.version">Version</th><th data-i18n="ov.uptime">Laufzeit</th><th data-i18n="ov.calls">Gespräche</th><th data-i18n="ov.teamsGateways">Teams-Gateways</th><th data-i18n="ov.provider">Provider</th><th data-i18n="ov.settings">Einstellungen</th></tr>
               </thead>
               <tbody id="cluster-nodes"></tbody>
             </table>
@@ -109,24 +116,24 @@
         </div>
 
         <div class="card admin-only">
-          <h2>Aktionen</h2>
+          <h2 data-i18n="ov.actions">Aktionen</h2>
           <div class="actions">
-            <button class="btn secondary" data-action="register-provider">Provider neu registrieren</button>
-            <button class="btn secondary" data-action="reloadxml">Dialplan neu laden</button>
-            <button class="btn secondary" data-action="siptrace-on">SIP-Trace ein</button>
-            <button class="btn secondary" data-action="siptrace-off">SIP-Trace aus</button>
-            <button class="btn secondary" data-action="restart-teams" data-confirm="Profil «teams» neu starten? Laufende Teams-Gespräche werden getrennt.">Profil Teams neu starten</button>
-            <button class="btn secondary" data-action="restart-provider" data-confirm="Profil «provider» neu starten? Laufende Gespräche zum Provider werden getrennt.">Profil Provider neu starten</button>
+            <button class="btn secondary" data-action="register-provider" data-i18n="act.register">Provider neu registrieren</button>
+            <button class="btn secondary" data-action="reloadxml" data-i18n="act.reloadxml">Dialplan neu laden</button>
+            <button class="btn secondary" data-action="siptrace-on" data-i18n="act.traceOn">SIP-Trace ein</button>
+            <button class="btn secondary" data-action="siptrace-off" data-i18n="act.traceOff">SIP-Trace aus</button>
+            <button class="btn secondary" data-action="restart-teams" data-confirm="Profil «teams» neu starten? Laufende Teams-Gespräche werden getrennt." data-i18n-confirm="act.restartTeamsConfirm" data-i18n="act.restartTeams">Profil Teams neu starten</button>
+            <button class="btn secondary" data-action="restart-provider" data-confirm="Profil «provider» neu starten? Laufende Gespräche zum Provider werden getrennt." data-i18n-confirm="act.restartProviderConfirm" data-i18n="act.restartProvider">Profil Provider neu starten</button>
           </div>
           <p id="action-result" class="sub small"></p>
         </div>
 
         <div class="card">
-          <h2>Gateways</h2>
+          <h2 data-i18n="ov.gateways">Gateways</h2>
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>Name</th><th>Profil</th><th>Ziel</th><th>Erreichbar</th><th>Registrierung</th><th>Ping</th><th>Anrufe ein/aus</th><th>Fehlgeschlagen ein/aus</th></tr>
+                <tr><th data-i18n="gw.name">Name</th><th data-i18n="gw.profile">Profil</th><th data-i18n="gw.target">Ziel</th><th data-i18n="ov.reachable">Erreichbar</th><th data-i18n="gw.registration">Registrierung</th><th data-i18n="gw.ping">Ping</th><th data-i18n="gw.calls">Anrufe ein/aus</th><th data-i18n="gw.failed">Fehlgeschlagen ein/aus</th></tr>
               </thead>
               <tbody id="gateways"></tbody>
             </table>
@@ -134,10 +141,10 @@
         </div>
 
         <div class="card">
-          <h2>SIP-Profile</h2>
+          <h2 data-i18n="ov.profiles">SIP-Profile</h2>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Profil</th><th>Adresse</th><th>Zustand</th></tr></thead>
+              <thead><tr><th data-i18n="pr.profile">Profil</th><th data-i18n="pr.address">Adresse</th><th data-i18n="pr.state">Zustand</th></tr></thead>
               <tbody id="profiles"></tbody>
             </table>
           </div>
@@ -147,79 +154,79 @@
       <!-- Gespräche -->
       <section id="tab-calls" class="tab" hidden>
         <header class="page-head">
-          <div class="eyebrow">Live</div>
-          <h1>Gespräche</h1>
+          <div class="eyebrow" data-i18n="calls.eyebrow">Live</div>
+          <h1 data-i18n="calls.title">Gespräche</h1>
         </header>
         <div class="card">
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th class="node-col" hidden>Knoten</th><th>Beginn</th><th>Dauer</th><th>Richtung</th><th>Von</th><th>Nach</th><th>Zustand</th><th>Ton</th><th>Codec</th><th>Verschlüsselt (SRTP)</th><th class="admin-only"></th></tr>
+                <tr><th class="node-col" hidden data-i18n="ov.node">Knoten</th><th data-i18n="c.start">Beginn</th><th data-i18n="c.duration">Dauer</th><th data-i18n="c.direction">Richtung</th><th data-i18n="c.from">Von</th><th data-i18n="c.to">Nach</th><th data-i18n="c.state">Zustand</th><th data-i18n="c.audio">Ton</th><th data-i18n="c.codec">Codec</th><th data-i18n="c.srtp">Verschlüsselt (SRTP)</th><th class="admin-only"></th></tr>
               </thead>
               <tbody id="calls"></tbody>
             </table>
           </div>
-          <p id="calls-empty" class="sub">Keine aktiven Gespräche.</p>
+          <p id="calls-empty" class="sub" data-i18n="calls.empty">Keine aktiven Gespräche.</p>
         </div>
       </section>
 
       <!-- Verlauf -->
       <section id="tab-history" class="tab" hidden>
         <header class="page-head">
-          <div class="eyebrow">Metadaten</div>
-          <h1>Anrufverlauf</h1>
+          <div class="eyebrow" data-i18n="hist.eyebrow">Metadaten</div>
+          <h1 data-i18n="hist.title">Anrufverlauf</h1>
         </header>
         <div class="card">
           <div class="toolbar">
-            <label>Zeitraum
+            <label><span data-i18n="hist.period">Zeitraum</span>
               <select id="history-days">
-                <option value="1">Letzte 24 Stunden</option>
-                <option value="7" selected>Letzte 7 Tage</option>
-                <option value="30">Letzte 30 Tage</option>
+                <option value="1" data-i18n="hist.24h">Letzte 24 Stunden</option>
+                <option value="7" selected data-i18n="hist.7d">Letzte 7 Tage</option>
+                <option value="30" data-i18n="hist.30d">Letzte 30 Tage</option>
               </select>
             </label>
-            <label>Nummer
-              <input id="history-filter" type="search" placeholder="z. B. +4179" autocomplete="off">
+            <label><span data-i18n="hist.number">Nummer</span>
+              <input id="history-filter" type="search" placeholder="z. B. +4179" data-i18n-placeholder="hist.numberPh" autocomplete="off">
             </label>
-            <label>Richtung
+            <label><span data-i18n="c.direction">Richtung</span>
               <select id="history-direction" class="hf">
-                <option value="">Alle</option>
-                <option value="provider-teams">Provider → Teams</option>
-                <option value="teams-provider">Teams → Provider</option>
-                <option value="refer">Weiterleitung</option>
+                <option value="" data-i18n="hist.all">Alle</option>
+                <option value="provider-teams" data-i18n="dir.providerTeams">Provider → Teams</option>
+                <option value="teams-provider" data-i18n="dir.teamsProvider">Teams → Provider</option>
+                <option value="refer" data-i18n="hist.refer">Weiterleitung</option>
               </select>
             </label>
-            <label>Ergebnis
+            <label><span data-i18n="c.result">Ergebnis</span>
               <select id="history-result" class="hf">
-                <option value="">Alle</option>
-                <option value="answered">Beantwortet</option>
-                <option value="missed">Nicht beantwortet</option>
-                <option value="busy">Besetzt</option>
-                <option value="failed">Fehlgeschlagen</option>
+                <option value="" data-i18n="hist.all">Alle</option>
+                <option value="answered" data-i18n="hist.answered">Beantwortet</option>
+                <option value="missed" data-i18n="hist.missed">Nicht beantwortet</option>
+                <option value="busy" data-i18n="hist.busy">Besetzt</option>
+                <option value="failed" data-i18n="hist.failed">Fehlgeschlagen</option>
               </select>
             </label>
-            <label>Gegenseite
+            <label><span data-i18n="hist.counterpart">Gegenseite</span>
               <select id="history-region" class="hf">
-                <option value="">Alle</option>
-                <option value="inland">Inland</option>
-                <option value="ausland">Ausland</option>
+                <option value="" data-i18n="hist.all">Alle</option>
+                <option value="inland" data-i18n="hist.inland">Inland</option>
+                <option value="ausland" data-i18n="hist.abroad">Ausland</option>
               </select>
             </label>
-            <label class="check"><input type="checkbox" id="history-recorded" class="hf"> nur aufgezeichnet</label>
-            <label class="check"><input type="checkbox" id="history-audio" class="hf"> nur mit Ton-Problem</label>
+            <label class="check"><input type="checkbox" id="history-recorded" class="hf"> <span data-i18n="hist.recordedOnly">nur aufgezeichnet</span></label>
+            <label class="check"><input type="checkbox" id="history-audio" class="hf"> <span data-i18n="hist.audioOnly">nur mit Ton-Problem</span></label>
             <span id="history-count" class="sub"></span>
-            <button type="button" id="history-export" class="btn secondary">Als CSV exportieren</button>
+            <button type="button" id="history-export" class="btn secondary" data-i18n="hist.export">Als CSV exportieren</button>
           </div>
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th class="node-col" hidden>Knoten</th><th>Beginn</th><th>Richtung</th><th>Von</th><th>Nach</th><th>Dauer</th><th>Ergebnis</th><th>Codec</th></tr>
+                <tr><th class="node-col" hidden data-i18n="ov.node">Knoten</th><th data-i18n="c.start">Beginn</th><th data-i18n="c.direction">Richtung</th><th data-i18n="c.from">Von</th><th data-i18n="c.to">Nach</th><th data-i18n="c.duration">Dauer</th><th data-i18n="c.result">Ergebnis</th><th data-i18n="c.codec">Codec</th></tr>
               </thead>
               <tbody id="history"></tbody>
             </table>
           </div>
-          <p id="history-empty" class="sub">Keine Gespräche im gewählten Zeitraum.</p>
-          <p class="sub small">Für Details (Gegenstelle, Codecs, Paketverlust, Sprachqualität) auf ein Gespräch klicken.</p>
+          <p id="history-empty" class="sub" data-i18n="hist.empty">Keine Gespräche im gewählten Zeitraum.</p>
+          <p class="sub small" data-i18n="hist.clickHint">Für Details (Gegenstelle, Codecs, Paketverlust, Sprachqualität) auf ein Gespräch klicken.</p>
           <p id="history-note" class="sub small"></p>
         </div>
       </section>
@@ -227,15 +234,15 @@
       <!-- Log -->
       <section id="tab-log" class="tab" hidden>
         <header class="page-head">
-          <div class="eyebrow">Live</div>
-          <h1>Log</h1>
+          <div class="eyebrow" data-i18n="log.eyebrow">Live</div>
+          <h1 data-i18n="log.title">Log</h1>
         </header>
         <div class="card log-card">
           <div class="log-toolbar">
-            <input id="log-filter" type="search" placeholder="Filtern …" aria-label="Log filtern">
-            <label class="check"><input id="log-pause" type="checkbox"> Anhalten</label>
-            <label class="check"><input id="log-follow" type="checkbox" checked> Mitlaufen</label>
-            <button id="log-clear" class="btn secondary small-btn">Leeren</button>
+            <input id="log-filter" type="search" placeholder="Filtern …" aria-label="Log filtern" data-i18n-placeholder="log.filter" data-i18n-aria-label="log.filterLabel">
+            <label class="check"><input id="log-pause" type="checkbox"> <span data-i18n="log.pause">Anhalten</span></label>
+            <label class="check"><input id="log-follow" type="checkbox" checked> <span data-i18n="log.follow">Mitlaufen</span></label>
+            <button id="log-clear" class="btn secondary small-btn" data-i18n="log.clear">Leeren</button>
             <span id="log-state" class="sub small"></span>
           </div>
           <pre id="log" class="log" tabindex="0"></pre>
@@ -245,26 +252,23 @@
       <!-- Einstellungen -->
       <section id="tab-settings" class="tab" hidden>
         <header class="page-head">
-          <div class="eyebrow">Konfiguration</div>
-          <h1>Einstellungen</h1>
+          <div class="eyebrow" data-i18n="set.eyebrow">Konfiguration</div>
+          <h1 data-i18n="set.title">Einstellungen</h1>
         </header>
         <form id="settings-form" class="card">
-          <p class="lead">
-            Werte aus der Weboberfläche haben Vorrang vor der <code>.env</code>. Sie werden wirksam,
-            wenn FreeSWITCH neu startet («Übernehmen»). FQDN, Ports und Zertifikate werden in der <code>.env</code> verwaltet.
-          </p>
-          <p id="readonly-hint" class="hint" hidden>Nur lesen: Für Änderungen ist die Rolle SBC.Admin nötig.</p>
-          <p id="secondary-hint" class="hint" hidden>Dieser Knoten ist der Sekundärknoten. Seine Einstellungen werden vom Primärknoten übertragen und lassen sich nur dort ändern.</p>
+          <p class="lead" data-i18n="set.lead">Werte aus der Weboberfläche haben Vorrang vor der .env. Sie werden wirksam, wenn FreeSWITCH neu startet («Übernehmen»). FQDN, Ports und Zertifikate werden in der .env verwaltet.</p>
+          <p id="readonly-hint" class="hint" hidden data-i18n="set.readonly">Nur lesen: Für Änderungen ist die Rolle SBC.Admin nötig.</p>
+          <p id="secondary-hint" class="hint" hidden data-i18n="set.secondary">Dieser Knoten ist der Sekundärknoten. Seine Einstellungen werden vom Primärknoten übertragen und lassen sich nur dort ändern.</p>
           <div class="toolbar">
-            <button type="button" id="settings-expand" class="btn secondary small-btn">Alle aufklappen</button>
-            <button type="button" id="settings-collapse" class="btn secondary small-btn">Alle zuklappen</button>
+            <button type="button" id="settings-expand" class="btn secondary small-btn" data-i18n="set.expand">Alle aufklappen</button>
+            <button type="button" id="settings-collapse" class="btn secondary small-btn" data-i18n="set.collapse">Alle zuklappen</button>
           </div>
           <div id="settings-fields"></div>
           <div id="settings-actions" class="form-actions admin-only">
-            <button type="submit" class="btn primary">Speichern</button>
-            <button type="button" id="apply-graceful" class="btn secondary">Übernehmen, sobald kein Gespräch läuft</button>
-            <button type="button" id="apply-now" class="btn danger">Sofort übernehmen</button>
-            <button type="button" id="settings-reset" class="btn secondary">Auf .env zurücksetzen</button>
+            <button type="submit" class="btn primary" data-i18n="set.save">Speichern</button>
+            <button type="button" id="apply-graceful" class="btn secondary" data-i18n="set.applyGraceful">Übernehmen, sobald kein Gespräch läuft</button>
+            <button type="button" id="apply-now" class="btn danger" data-i18n="set.applyNow">Sofort übernehmen</button>
+            <button type="button" id="settings-reset" class="btn secondary" data-i18n="set.reset">Auf .env zurücksetzen</button>
           </div>
           <p id="settings-result" class="small" role="status"></p>
         </form>
@@ -273,9 +277,10 @@
       <!-- Version -->
       <section id="tab-version" class="tab" hidden>
         <header class="page-head">
-          <div class="eyebrow">Über</div>
-          <h1>Version</h1>
+          <div class="eyebrow" data-i18n="ver.eyebrow">Über</div>
+          <h1 data-i18n="ver.title">Version</h1>
           <p id="build-info" class="sub"></p>
+          <p class="sub small" data-i18n="ver.note"></p>
         </header>
         <div id="changelog"></div>
       </section>

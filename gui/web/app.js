@@ -6,11 +6,11 @@ const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
 // Anzeige für Ja/Nein-Werte; gespeichert wird weiterhin true/false
-const OPTION_LABELS = { true: "Ein", false: "Aus", maennlich: "Männliche Stimme", weiblich: "Weibliche Stimme", eigene: "Eigene Datei", arpeggio: "Melodie 1 (Arpeggio)", klavier: "Melodie 2 (E-Piano)" };
+const OPTION_KEYS = { true: "on", false: "off", maennlich: "voice.male", weiblich: "voice.female", eigene: "own", arpeggio: "melody1", klavier: "melody2" };
 function optionText(o) {
-  if (o === "") return "Aus";
+  if (o === "") return t("off");
   if (/^\d$/.test(o)) return `*${o}`;
-  return OPTION_LABELS[o] || o;
+  return OPTION_KEYS[o] ? t(OPTION_KEYS[o]) : o;
 }
 
 function el(tag, attrs = {}, ...children) {
@@ -49,15 +49,15 @@ async function api(method, path, body, { poll = false, base = "/api" } = {}) {
     try { data = await res.json(); } catch { data = null; }
   }
   if (!res.ok) {
-    let msg = (data && data.error) || `Fehler ${res.status}`;
+    let msg = (data && data.error) || t("err.http", res.status);
     const reauth = msg.startsWith("REAUTH:");
     if (reauth) {
-      msg = msg.replace(/^REAUTH:\s*/, "");
+      msg = translateServer(msg.replace(/^REAUTH:\s*/, ""));
       showReauth(msg);
     } else if (res.status === 401) {
       showLogin();
     }
-    throw new ApiError(res.status, msg, reauth);
+    throw new ApiError(res.status, reauth ? msg : translateServer(msg), reauth);
   }
   return data;
 }
@@ -85,10 +85,10 @@ function duration(sec) {
   sec = Math.max(0, Math.floor(sec));
   const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600);
   const m = Math.floor((sec % 3600) / 60), s = sec % 60;
-  if (d > 0) return `${d} T ${h} h ${m} min`;
-  if (h > 0) return `${h} h ${m} min`;
-  if (m > 0) return `${m} min ${s} s`;
-  return `${s} s`;
+  if (d > 0) return t("dur.d", d, h, m);
+  if (h > 0) return t("dur.h", h, m);
+  if (m > 0) return t("dur.m", m, s);
+  return t("dur.s", s);
 }
 
 function clock(sec) {
@@ -102,17 +102,17 @@ function pill(text, kind, title) { return el("span", { class: `pill ${kind}`, te
 function expiryPill(days) {
   if (typeof days !== "number") return "";
   const kind = days <= 14 ? "bad" : days <= 30 ? "warn" : "ok";
-  return pill(days < 0 ? "abgelaufen" : `noch ${numCH(days)} Tage`, kind);
+  return pill(days < 0 ? t("expired") : t("daysLeft", numCH(days)), kind);
 }
 
 function gatewayReachable(g) {
-  return g.status === "UP" ? pill("erreichbar", "ok") : pill(g.status === "DOWN" ? "nicht erreichbar" : g.status || "?", "bad");
+  return g.status === "UP" ? pill(t("reachable"), "ok") : pill(g.status === "DOWN" ? t("unreachable") : g.status || "?", "bad");
 }
 
 function gatewayRegistration(g) {
   const s = g.state || "";
-  if (s === "REGED") return pill("registriert", "ok");
-  if (s === "NOREG") return pill("ohne Registrierung", "neutral");
+  if (s === "REGED") return pill(t("registered"), "ok");
+  if (s === "NOREG") return pill(t("noRegistration"), "neutral");
   if (s === "TRYING" || s === "REGISTER" || s === "UNREGED") return pill(s, "warn");
   return pill(s || "?", "bad");
 }
@@ -135,13 +135,13 @@ function showLogin() {
   $("#app-view").hidden = true;
   $("#login-view").hidden = false;
   const err = new URLSearchParams(location.search).get("login_error");
-  $("#login-error").textContent = err || "";
+  $("#login-error").textContent = translateServer(err || "");
   if (location.pathname !== "/login") history.replaceState(null, "", "/login");
 }
 
 function showReauth(msg) {
   reauthActive = true;
-  setBanner(msg, true, { label: "Neu anmelden", run: () => { location.href = "/auth/login?reauth=1"; } });
+  setBanner(msg, true, { label: t("reauth"), run: () => { location.href = "/auth/login?reauth=1"; } });
 }
 
 async function showApp() {
@@ -151,8 +151,8 @@ async function showApp() {
 
   $("#user-name").textContent = me.name || me.upn;
   $("#user-name").title = me.upn;
-  $("#user-role").textContent = isAdmin() ? "SBC.Admin" : "SBC.Reader (nur lesen)";
-  $("#version-link").textContent = `Version ${me.version}`;
+  $("#user-role").textContent = isAdmin() ? t("role.admin") : t("role.reader");
+  $("#version-link").textContent = t("version", me.version);
   if (me.sbc_fqdn) $("#fqdn").textContent = me.sbc_fqdn;
   $$(".admin-only").forEach((n) => { n.hidden = !isAdmin(); });
   $("#readonly-hint").hidden = isAdmin();
@@ -219,14 +219,14 @@ async function cancelShutdown() {
 async function syncNow() {
   try {
     const r = await api("POST", "/cluster/sync");
-    if (r.sync && !r.sync.ok) alert(`Abgleich fehlgeschlagen: ${r.sync.error}`);
+    if (r.sync && !r.sync.ok) alert(t("syncFailed", r.sync.error));
   } catch (err) {
     if (!err.reauth) alert(err.message);
   }
   refreshStatus();
 }
 
-const ROLE_LABEL = { primary: "Primär", secondary: "Sekundär" };
+const ROLE_LABEL = { primary: "role.primary", secondary: "role.secondary" };
 
 function renderCluster(c) {
   const card = $("#cluster-card");
@@ -238,21 +238,21 @@ function renderCluster(c) {
   if (!c) return;
   const localHash = c.nodes[0] && c.nodes[0].settings_hash;
   $("#cluster-nodes").replaceChildren(...c.nodes.map((n, i) => el("tr", {},
-    el("td", { text: n.name + (i === 0 ? " (dieser)" : "") }),
-    el("td", { text: ROLE_LABEL[n.role] || n.role }),
-    el("td", {}, n.reachable ? pill("erreichbar", "ok") : pill("nicht erreichbar", "bad")),
+    el("td", { text: i === 0 ? t("thisNode", n.name) : n.name }),
+    el("td", { text: ROLE_LABEL[n.role] ? t(ROLE_LABEL[n.role]) : n.role }),
+    el("td", {}, n.reachable ? pill(t("reachable"), "ok") : pill(t("unreachable"), "bad")),
     el("td", { text: n.reachable ? `${n.version}` : "–" }),
     el("td", { text: n.reachable ? duration(n.uptime_sec) : "–" }),
     el("td", { text: n.reachable && n.sessions ? numCH(Math.ceil(n.sessions.active / 2)) : "–" }),
-    el("td", {}, n.reachable ? pill(`${n.gateways_up - (n.provider_registered ? 1 : 0)} von ${n.gateways_total - 1} erreichbar`,
+    el("td", {}, n.reachable ? pill(t("gwOf", n.gateways_up - (n.provider_registered ? 1 : 0), n.gateways_total - 1),
       n.gateways_up >= n.gateways_total ? "ok" : "warn") : "–"),
-    el("td", {}, n.reachable ? pill(n.provider_registered ? "registriert" : "nicht registriert", n.provider_registered ? "ok" : "bad") : "–"),
-    el("td", {}, !n.reachable ? "–" : i === 0 ? pill("Referenz", "neutral")
-      : pill(n.settings_hash === localHash ? "gleich" : "abweichend", n.settings_hash === localHash ? "ok" : "bad")),
+    el("td", {}, n.reachable ? pill(n.provider_registered ? t("registered") : t("notRegistered"), n.provider_registered ? "ok" : "bad") : "–"),
+    el("td", {}, !n.reachable ? "–" : i === 0 ? pill(t("reference"), "neutral")
+      : pill(n.settings_hash === localHash ? t("same") : t("differs"), n.settings_hash === localHash ? "ok" : "bad")),
   )));
   if (c.role !== "primary") {
     $("#cluster-nodes").append(el("tr", {}, el("td", { colspan: 9, class: "muted",
-      text: "Dieser Knoten wird vom Primärknoten verwaltet. Status beider Knoten und Einstellungen siehe dort." })));
+      text: t("clusterManaged") })));
   }
 }
 
@@ -261,7 +261,7 @@ function renderRecording(r) {
   $("#recording-card").hidden = !show;
   if (!show) return;
   $("#rec-target").replaceChildren(r.upload_configured ? pill(r.target === "sharepoint" ? "SharePoint" : "Webhook", "ok")
-    : pill(`fehlt – Aufnahmen bleiben ${r.local_days} Tage lokal`, "bad"));
+    : pill(t("rec.missing", r.local_days), "bad"));
   $("#rec-pending").textContent = numCH(r.pending);
   $("#rec-last").textContent = r.last_upload ? `${dateCH(new Date(r.last_upload * 1000))} ${timeCH(new Date(r.last_upload * 1000))}` : "–";
   const d = r.directory || {};
@@ -273,7 +273,7 @@ async function refreshStatus() {
   try {
     st = await api("GET", "/status", undefined, { poll: true });
   } catch (err) {
-    if (err.status !== 401) setBanner(`FreeSWITCH nicht erreichbar: ${err.message}`, true);
+    if (err.status !== 401) setBanner(t("banner.fsDown", err.message), true);
     return;
   }
 
@@ -281,20 +281,20 @@ async function refreshStatus() {
   if (reauthActive) {
     // Hinweis zur erneuten Anmeldung stehen lassen
   } else if (st.shutdown_pending) {
-    setBanner("Neustart vorgemerkt: FreeSWITCH startet neu, sobald gerade kein Gespräch läuft.", false,
-      isAdmin() ? { label: "Neustart abbrechen", run: cancelShutdown } : null);
+    setBanner(t("banner.shutdown"), false,
+      isAdmin() ? { label: t("cancelRestart"), run: cancelShutdown } : null);
   } else if (st.settings_pending) {
-    setBanner("Geänderte Einstellungen sind gespeichert, aber noch nicht übernommen (Einstellungen › Übernehmen).");
+    setBanner(t("banner.pending"));
   } else if (st.cluster && st.cluster.settings_differ) {
-    setBanner("Die Einstellungen auf dem Sekundärknoten weichen ab (z. B. weil er beim Speichern nicht erreichbar war).", true,
-      isAdmin() ? { label: "Jetzt abgleichen", run: syncNow } : null);
+    setBanner(t("banner.differ"), true,
+      isAdmin() ? { label: t("syncNow"), run: syncNow } : null);
   } else if (st.fraud_alert) {
-    setBanner(`Missbrauchsverdacht: ${numCH(st.fraud_alert.count)} Anrufe ins Ausland in der letzten Stunde (Warngrenze ${numCH(st.fraud_alert.limit)}). Verlauf prüfen und betroffene Konten sperren.`, true,
-      isAdmin() ? { label: "Verlauf öffnen", run: () => switchTab("history") } : null);
+    setBanner(t("banner.fraud", numCH(st.fraud_alert.count), numCH(st.fraud_alert.limit)), true,
+      isAdmin() ? { label: t("openHistory"), run: () => switchTab("history") } : null);
   } else if (st.tls_verify_off) {
-    setBanner("Die TLS-Prüfung zu Teams ist ausgeschaltet (TLS_VERIFY_POLICY=none). Nur zur Fehlersuche verwenden.", true);
+    setBanner(t("banner.tlsOff"), true);
   } else if (typeof entraDays === "number" && entraDays <= 30) {
-    setBanner(`Das Zertifikat der App bei Entra ID läuft in ${entraDays} Tagen ab. Siehe README «Zertifikat erneuern».`, entraDays <= 14);
+    setBanner(t("banner.entraCert", entraDays), entraDays <= 14);
   } else {
     setBanner("");
   }
@@ -306,9 +306,9 @@ async function refreshStatus() {
   $("#ov-uptime").textContent = duration(st.uptime_sec);
   // FreeSWITCH zählt Sitzungen: Ein Gespräch über den SBC belegt zwei (Provider- und Teams-Seite).
   const calls = (n) => Math.ceil(n / 2);
-  $("#ov-sessions").textContent = `${numCH(calls(st.sessions.active))} von ${numCH(Math.floor(st.sessions.max / 2))}`;
-  $("#ov-sessions").title = `${numCH(st.sessions.active)} von ${numCH(st.sessions.max)} Sitzungen`;
-  $("#ov-peak").textContent = `${numCH(calls(st.sessions.peak))} gleichzeitig`;
+  $("#ov-sessions").textContent = t("sessionsOf", numCH(calls(st.sessions.active)), numCH(Math.floor(st.sessions.max / 2)));
+  $("#ov-sessions").title = t("sessionsTitle", numCH(st.sessions.active), numCH(st.sessions.max));
+  $("#ov-peak").textContent = t("concurrent", numCH(calls(st.sessions.peak)));
 
   const cert = st.cert;
   if (cert) {
@@ -317,7 +317,7 @@ async function refreshStatus() {
     const d = new Date(cert.not_after.replace(" ", "T"));
     $("#ov-cert-until").replaceChildren(dateCH(d) + " ", expiryPill(cert.days_left));
   } else {
-    $("#ov-cert-subject").textContent = "Keine Angaben";
+    $("#ov-cert-subject").textContent = t("noInfo");
   }
 
   if (st.entra_cert) {
@@ -337,7 +337,7 @@ async function refreshStatus() {
     el("td", { text: `${numCH(g.calls_in)} / ${numCH(g.calls_out)}` }),
     el("td", { text: `${numCH(g.failed_in)} / ${numCH(g.failed_out)}` }),
   )));
-  if (!st.gateways.length) gw.replaceChildren(el("tr", {}, el("td", { colspan: 8, class: "muted", text: "Keine Gateways" })));
+  if (!st.gateways.length) gw.replaceChildren(el("tr", {}, el("td", { colspan: 8, class: "muted", text: t("noGateways") })));
 
   $("#profiles").replaceChildren(...st.profiles.map((p) => el("tr", {},
     el("td", { text: p.name }),
@@ -368,30 +368,31 @@ $$("[data-action]").forEach((btn) => btn.addEventListener("click", async () => {
 
 function callDirection(c) {
   const a = c.a_channel || "";
-  if (a.startsWith("sofia/teams/")) return "Teams → Provider";
-  if (a.startsWith("sofia/provider/")) return "Provider → Teams";
+  if (a.startsWith("sofia/teams/")) return t("dir.teamsProvider");
+  if (a.startsWith("sofia/provider/")) return t("dir.providerTeams");
   return c.direction || "–";
 }
 
 // Verschlüsselung je Seite: Teams immer mit SRTP, Provider meist ohne
 function srtpText(c) {
-  const side = (ch) => ((ch || "").startsWith("sofia/teams/") ? "Teams" : "Provider");
+  const side = (ch) => ((ch || "").startsWith("sofia/teams/") ? "Teams" : t("ov.provider"));
   return [[c.a_channel, c.a_secure], [c.b_channel, c.b_secure]]
     .filter(([ch]) => ch)
-    .map(([ch, sec]) => `${side(ch)} ${sec ? "ja" : "nein"}`)
+    .map(([ch, sec]) => `${side(ch)} ${sec ? t("yes") : t("no")}`)
     .join(" · ") || "–";
 }
 
 // Ton-Prüfung: kommen auf beiden Seiten RTP-Pakete an?
-const MEDIA_SIDES = [["provider", "Provider", "vom Provider"], ["teams", "Teams", "von Teams"]];
+const MEDIA_SIDES = [["provider", "Provider"], ["teams", "Teams"]];
 function mediaCell(c) {
   const m = c.media || {};
-  const parts = MEDIA_SIDES.filter(([k]) => m[k]).map(([k, label, from]) => {
+  const parts = MEDIA_SIDES.filter(([k]) => m[k]).map(([k, base]) => {
+    const label = k === "provider" ? t("ov.provider") : base;
     const s = m[k];
     const mos = s.mos ? ` · MOS ${String(s.mos).replace(".", ",")}` : "";
-    const title = `Von ${label} empfangen: ${s.in_packets} Pakete, an ${label} gesendet: ${s.out_packets} Pakete${mos}`;
+    const title = t("mediaTitle", label, s.in_packets, s.out_packets, mos);
     if (s.state === "ok") return pill(`${label} ✓`, "ok", title);
-    if (s.state === "silent") return pill(`kein Ton ${from}`, "bad", title);
+    if (s.state === "silent") return pill(t(`noAudioFrom.${k}`), "bad", title);
     return pill(`${label} …`, "neutral", title);
   });
   return parts.length ? parts : [document.createTextNode("–")];
@@ -420,9 +421,9 @@ async function refreshCalls() {
     el("td", { text: [c.a_codec, c.b_codec].filter(Boolean).join(" / ") || "–" }),
     el("td", { text: srtpText(c) }),
     isAdmin() ? el("td", {}, el("button", {
-      class: "btn danger small-btn", text: "Beenden",
+      class: "btn danger small-btn", text: t("hangup"),
       onclick: async (e) => {
-        if (!confirm(`Gespräch ${c.cid_num || ""} → ${c.dest || ""} beenden?`)) return;
+        if (!confirm(t("hangupConfirm", c.cid_num || "", c.dest || ""))) return;
         e.target.disabled = true;
         const q = c.node ? `?node=${encodeURIComponent(c.node)}` : "";
         try { await api("POST", `/calls/${c.uuid}/hangup${q}`); } catch (err) { if (!err.reauth) alert(err.message); }
@@ -436,36 +437,32 @@ async function refreshCalls() {
 // Anrufverlauf (nur Admins)
 // ---------------------------------------------------------------------------
 
-const DIRECTIONS = {
-  "provider-teams": "Provider → Teams",
-  "teams-provider": "Teams → Provider",
-  refer: "Weiterleitung",
-  other: "–",
-};
+const DIRECTION_KEYS = { "provider-teams": "dir.providerTeams", "teams-provider": "dir.teamsProvider", refer: "hist.refer" };
+const directionText = (d) => (DIRECTION_KEYS[d] ? t(DIRECTION_KEYS[d]) : "–");
 
 // Häufige Ursachen verständlich anzeigen
 const CAUSES = {
-  NORMAL_CLEARING: ["Beendet", "ok"],
-  SUCCESS: ["Beendet", "ok"],
-  USER_BUSY: ["Besetzt", "warn"],
-  NO_ANSWER: ["Keine Antwort", "warn"],
-  NO_USER_RESPONSE: ["Keine Antwort", "warn"],
-  ORIGINATOR_CANCEL: ["Abgebrochen", "neutral"],
-  CALL_REJECTED: ["Abgelehnt", "warn"],
-  UNALLOCATED_NUMBER: ["Nummer unbekannt", "bad"],
-  NO_ROUTE_DESTINATION: ["Kein Weg zum Ziel", "bad"],
-  NORMAL_TEMPORARY_FAILURE: ["Vorübergehend gestört", "bad"],
-  RECOVERY_ON_TIMER_EXPIRE: ["Zeitüberschreitung", "bad"],
-  GATEWAY_DOWN: ["Gateway nicht erreichbar", "bad"],
-  INCOMPATIBLE_DESTINATION: ["Medien nicht kompatibel", "bad"],
+  NORMAL_CLEARING: ["cause.ended", "ok"],
+  SUCCESS: ["cause.ended", "ok"],
+  USER_BUSY: ["cause.busy", "warn"],
+  NO_ANSWER: ["cause.noAnswer", "warn"],
+  NO_USER_RESPONSE: ["cause.noAnswer", "warn"],
+  ORIGINATOR_CANCEL: ["cause.cancelled", "neutral"],
+  CALL_REJECTED: ["cause.rejected", "warn"],
+  UNALLOCATED_NUMBER: ["cause.unallocated", "bad"],
+  NO_ROUTE_DESTINATION: ["cause.noRoute", "bad"],
+  NORMAL_TEMPORARY_FAILURE: ["cause.tempFailure", "bad"],
+  RECOVERY_ON_TIMER_EXPIRE: ["cause.timeout", "bad"],
+  GATEWAY_DOWN: ["cause.gatewayDown", "bad"],
+  INCOMPATIBLE_DESTINATION: ["cause.incompatible", "bad"],
 };
 
 function historyResult(c) {
   if (c.answer > 0 && (c.cause === "NORMAL_CLEARING" || c.cause === "SUCCESS" || !c.cause)) {
-    return pill("Beantwortet", "ok");
+    return pill(t("hist.answered"), "ok");
   }
-  const [text, kind] = CAUSES[c.cause] || [c.cause || "?", "bad"];
-  const p = pill(text, kind);
+  const [key, kind] = CAUSES[c.cause] || [null, "bad"];
+  const p = pill(key ? t(key) : c.cause || "?", kind);
   p.title = [c.cause, c.sip_status && `SIP ${c.sip_status}`].filter(Boolean).join(" · ");
   return p;
 }
@@ -482,9 +479,9 @@ async function loadHistory() {
   historyRows = data.calls || [];
   homeCountry = String(data.country_code || "41");
   $("#history-note").textContent = data.enabled
-    ? `Gespeichert werden nur Metadaten (Zeit, Nummern, Dauer, Ergebnis), keine Inhalte. Einträge werden nach ${data.retention_days} Tagen gelöscht.`
-    : "Der Anrufverlauf ist ausgeschaltet (CDR_RETENTION_DAYS=0).";
-  if (data.peer_error) $("#history-note").textContent += ` Sekundärknoten nicht erreichbar: ${data.peer_error}`;
+    ? t("hist.note", data.retention_days)
+    : t("hist.off");
+  if (data.peer_error) $("#history-note").textContent += t("hist.peerError", data.peer_error);
   renderHistory();
 }
 
@@ -547,7 +544,7 @@ function regionIcon(c) {
       svgEl("ellipse", { cx: "8", cy: "8", rx: "2.8", ry: "6.5", class: "globe" }),
       svgEl("path", { d: "M1.5 8h13M2.6 4.6h10.8M2.6 11.4h10.8", class: "globe" }));
   }
-  const wrap = el("span", { class: "region", title: r === "inland" ? "Inland" : "Ausland" }, svg);
+  const wrap = el("span", { class: "region", title: r === "inland" ? t("hist.inland") : t("hist.abroad") }, svg);
   return wrap;
 }
 
@@ -561,7 +558,7 @@ function renderHistory() {
   const rows = filteredHistory();
   $("#history-empty").hidden = rows.length > 0;
   $$("#tab-history .node-col").forEach((n) => { n.hidden = clusterRole !== "primary"; });
-  $("#history-count").textContent = rows.length ? `${numCH(rows.length)} Gespräche` : "";
+  $("#history-count").textContent = rows.length ? t("hist.count", numCH(rows.length)) : "";
   const cols = clusterRole === "primary" ? 8 : 7;
   $("#history").replaceChildren(...rows.flatMap((c) => {
     const start = new Date(c.start * 1000);
@@ -572,16 +569,16 @@ function renderHistory() {
       renderHistory();
     };
     const row = el("tr", { class: "history-row" + (open ? " open" : ""), tabindex: "0", "aria-expanded": String(open),
-      title: "Klicken für Details", onclick: toggle,
+      title: t("hist.clickDetails"), onclick: toggle,
       onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } } },
       clusterRole === "primary" ? el("td", { text: c.node || "–" }) : null,
       el("td", { text: `${dateCH(start)} ${timeCH(start)}` }),
-      el("td", { text: DIRECTIONS[c.direction] || "–" }),
+      el("td", { text: directionText(c.direction) }),
       numberCell(c, "from"),
       numberCell(c, "to"),
       el("td", { text: c.answer > 0 ? clock(c.billsec) : "–" }),
-      el("td", {}, historyResult(c), c.recorded ? pill("aufgezeichnet", "neutral") : null,
-        c.audio ? pill(c.audio, "bad") : null),
+      el("td", {}, historyResult(c), c.recorded ? pill(t("recorded"), "neutral") : null,
+        c.audio ? pill(translateServer(c.audio), "bad") : null),
       el("td", { text: c.codec || "–" }),
     );
     return open ? [row, el("tr", { class: "history-detail" }, el("td", { colspan: String(cols) }, historyDetail(c)))] : [row];
@@ -591,13 +588,8 @@ function renderHistory() {
 const historyOpen = new Set();
 
 // Wer hat aufgelegt? (Sicht der eingehenden Seite)
-const HANGUP_BY = {
-  recv_bye: "Anrufer",
-  recv_cancel: "Anrufer (vor der Annahme)",
-  send_bye: "Angerufener bzw. SBC",
-  send_refuse: "Abgewiesen (SBC oder Ziel)",
-  send_cancel: "SBC (Abbruch)",
-};
+const HANGUP_BY = { recv_bye: "by.caller", recv_cancel: "by.callerBefore", send_bye: "by.callee", send_refuse: "by.refused", send_cancel: "by.sbc" };
+const hangupText = (h) => (HANGUP_BY[h] ? t(HANGUP_BY[h]) : h || "–");
 
 const SIDE_LABEL = { provider: "Provider", teams: "Teams" };
 
@@ -605,8 +597,8 @@ function legValue(leg, k) {
   if (!leg) return "–";
   const v = leg[k];
   switch (k) {
-    case "srtp": return v ? "ja (SRTP)" : "nein";
-    case "mos": return v ? `${String(v.toFixed(1)).replace(".", ",")} ${v >= 4 ? "(gut)" : v >= 3.6 ? "(ordentlich)" : "(schlecht)"}` : "–";
+    case "srtp": return v ? t("srtpYes") : t("no");
+    case "mos": return v ? `${String(v.toFixed(1)).replace(".", ",")} ${v >= 4 ? t("mos.good") : v >= 3.6 ? t("mos.ok") : t("mos.bad")}` : "–";
     case "rx_packets": case "tx_packets": return numCH(v || 0);
     case "rx_flaws": {
       if (!leg.rx_packets) return "–";
@@ -619,15 +611,15 @@ function legValue(leg, k) {
 
 // Aufnahme abspielen, solange sie noch auf dem SBC liegt (wird erst beim Klick geladen)
 function recordingCell(c) {
-  if (!c.recorded) return document.createTextNode("keine");
+  if (!c.recorded) return document.createTextNode(t("rec.none"));
   if (!c.recording_local) {
-    return document.createTextNode("aufgezeichnet, nicht mehr auf dem SBC (an das Aufzeichnungssystem übertragen oder gelöscht)");
+    return document.createTextNode(t("rec.gone"));
   }
   const q = c.node ? `?node=${encodeURIComponent(c.node)}` : "";
   const audio = el("audio", { controls: true, preload: "none", class: "announce-audio", src: `/api/recordings/${encodeURIComponent(c.uuid)}${q}` });
   audio.addEventListener("click", (e) => e.stopPropagation());
   return el("div", { class: "rec-cell" }, audio,
-    el("span", { class: "small sub", text: "Links Anrufer, rechts Angerufener (Stereo). Jedes Anhören wird im Log vermerkt." }));
+    el("span", { class: "small sub", text: t("rec.stereo") }));
 }
 
 function historyDetail(c) {
@@ -635,37 +627,37 @@ function historyDetail(c) {
   const legs = [c.a, c.b].filter(Boolean);
   const bySide = (s) => legs.find((l) => l.side === s);
   const p = bySide("provider") || (c.direction === "provider-teams" ? c.a : c.b);
-  const t = bySide("teams") || (c.direction === "teams-provider" ? c.a : c.b);
+  const tm = bySide("teams") || (c.direction === "teams-provider" ? c.a : c.b);
   const ring = c.answer > 0 ? c.answer - c.start : c.end - c.start;
   const general = [
-    ["Beginn", `${dateCH(new Date(c.start * 1000))} ${timeCH(new Date(c.start * 1000))}`],
-    [c.answer > 0 ? "Bis zur Annahme" : "Dauer bis Abbruch", `${ring} s`],
-    ["Gesprächsdauer", c.answer > 0 ? clock(c.billsec) : "nicht angenommen"],
-    ["Aufgelegt von", HANGUP_BY[c.hangup_by] || c.hangup_by || "–"],
-    ["Ergebnis", [c.cause, c.sip_status && `SIP ${c.sip_status}`].filter(Boolean).join(" · ") || "–"],
-    ["Ton", c.audio || (legs.length ? "keine Auffälligkeit" : "–")],
+    [t("d.start"), `${dateCH(new Date(c.start * 1000))} ${timeCH(new Date(c.start * 1000))}`],
+    [c.answer > 0 ? t("d.untilAnswer") : t("d.untilCancel"), `${ring} s`],
+    [t("d.talk"), c.answer > 0 ? clock(c.billsec) : t("d.notAnswered")],
+    [t("d.hungUpBy"), hangupText(c.hangup_by)],
+    [t("d.result"), [c.cause, c.sip_status && `SIP ${c.sip_status}`].filter(Boolean).join(" · ") || "–"],
+    [t("d.audio"), c.audio ? translateServer(c.audio) : (legs.length ? t("d.noIssue") : "–")],
     ["UUID", c.uuid || "–"],
   ];
   const legRows = [
-    ["IP-Adresse", "ip"],
-    ["Gegenstelle", "user_agent"],
-    ["Gateway", "gateway"],
-    ["SIP Call-ID", "call_id"],
-    ["Codec empfangen", "codec_in"],
-    ["Codec gesendet", "codec_out"],
-    ["Verschlüsselt", "srtp"],
-    ["Pakete empfangen", "rx_packets"],
-    ["Pakete gesendet", "tx_packets"],
-    ["Verloren/verspätet", "rx_flaws"],
-    ["Sprachqualität (MOS)", "mos"],
+    [t("l.ip"), "ip"],
+    [t("l.ua"), "user_agent"],
+    [t("l.gateway"), "gateway"],
+    [t("l.callId"), "call_id"],
+    [t("l.codecIn"), "codec_in"],
+    [t("l.codecOut"), "codec_out"],
+    [t("l.srtp"), "srtp"],
+    [t("l.rx"), "rx_packets"],
+    [t("l.tx"), "tx_packets"],
+    [t("l.lost"), "rx_flaws"],
+    [t("l.mos"), "mos"],
   ];
   const kv = el("dl", { class: "detail-kv" }, ...general.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })]),
-    el("dt", { text: "Aufnahme" }), el("dd", {}, recordingCell(c)));
+    el("dt", { text: t("d.recording") }), el("dd", {}, recordingCell(c)));
   const table = legs.length ? el("table", { class: "detail-legs" },
-    el("thead", {}, el("tr", {}, el("th", { text: "" }), el("th", { text: "Provider-Seite" }), el("th", { text: "Teams-Seite" }))),
+    el("thead", {}, el("tr", {}, el("th", { text: "" }), el("th", { text: t("l.providerSide") }), el("th", { text: t("l.teamsSide") }))),
     el("tbody", {}, ...legRows.map(([label, k]) => el("tr", {},
-      el("th", { text: label, scope: "row" }), el("td", { text: legValue(p, k) }), el("td", { text: legValue(t, k) })))),
-  ) : el("p", { class: "sub small", text: "Keine Angaben zu den Gesprächsseiten (Eintrag aus einer älteren Version)." });
+      el("th", { text: label, scope: "row" }), el("td", { text: legValue(p, k) }), el("td", { text: legValue(tm, k) })))),
+  ) : el("p", { class: "sub small", text: t("l.noLegs") });
   return el("div", { class: "detail" }, kv, table);
 }
 
@@ -673,17 +665,14 @@ function historyDetail(c) {
 function exportHistory() {
   const rows = filteredHistory();
   const side = (c, s) => [c.a, c.b].filter(Boolean).find((l) => l.side === s) || {};
-  const head = ["Knoten", "Beginn", "Angenommen", "Ende", "Dauer (s)", "Richtung", "Von", "Nach", "Ergebnis", "SIP-Status",
-    "Aufgelegt von", "Gegenseite", "Codec", "Ton", "Aufgezeichnet",
-    "Provider IP", "Provider Gegenstelle", "Provider Pakete empfangen", "Provider verloren", "Provider MOS",
-    "Teams IP", "Teams Gateway", "Teams Pakete empfangen", "Teams verloren", "Teams MOS", "Teams SRTP", "Call-ID", "UUID"];
+  const head = t("csv.head").split(";");
   const iso = (t) => (t ? `${dateCH(new Date(t * 1000))} ${timeCH(new Date(t * 1000))}` : "");
   const lines = rows.map((c) => {
-    const p = side(c, "provider"); const t = side(c, "teams");
-    return [c.node, iso(c.start), iso(c.answer), iso(c.end), c.billsec, DIRECTIONS[c.direction] || c.direction, c.from, c.to,
-      c.cause, c.sip_status, HANGUP_BY[c.hangup_by] || c.hangup_by, region(c) === "inland" ? "Inland" : region(c) === "ausland" ? "Ausland" : "", c.codec, c.audio, c.recorded ? "ja" : "nein",
-      p.ip, p.user_agent, p.rx_packets, p.rx_flaws, p.mos, t.ip, t.gateway, t.rx_packets, t.rx_flaws, t.mos,
-      t.srtp === undefined ? "" : (t.srtp ? "ja" : "nein"), c.call_id, c.uuid];
+    const p = side(c, "provider"); const tm = side(c, "teams");
+    return [c.node, iso(c.start), iso(c.answer), iso(c.end), c.billsec, directionText(c.direction), c.from, c.to,
+      c.cause, c.sip_status, hangupText(c.hangup_by), region(c) === "inland" ? t("hist.inland") : region(c) === "ausland" ? t("hist.abroad") : "", c.codec, translateServer(c.audio), c.recorded ? t("yes") : t("no"),
+      p.ip, p.user_agent, p.rx_packets, p.rx_flaws, p.mos, tm.ip, tm.gateway, tm.rx_packets, tm.rx_flaws, tm.mos,
+      tm.srtp === undefined ? "" : (tm.srtp ? t("yes") : t("no")), c.call_id, c.uuid];
   });
   const esc = (v) => {
     const s = v === undefined || v === null ? "" : String(v);
@@ -693,7 +682,7 @@ function exportHistory() {
   };
   const csv = "\ufeff" + [head, ...lines].map((r) => r.map(esc).join(";")).join("\r\n");
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  const a = el("a", { href: url, download: `anrufverlauf-${new Date().toISOString().slice(0, 10)}.csv` });
+  const a = el("a", { href: url, download: `${t("csv.file")}-${new Date().toISOString().slice(0, 10)}.csv` });
   document.body.append(a);
   a.click();
   a.remove();
@@ -748,14 +737,14 @@ async function startLog() {
   } catch { /* egal */ }
   if (logSource) logSource.close();
   logSource = new EventSource("/api/logs/stream");
-  logSource.onopen = () => { $("#log-state").textContent = "verbunden"; };
-  logSource.onerror = () => { $("#log-state").textContent = "Verbindung unterbrochen – neuer Versuch …"; };
+  logSource.onopen = () => { $("#log-state").textContent = t("log.connected"); };
+  logSource.onerror = () => { $("#log-state").textContent = t("log.reconnect"); };
   logSource.onmessage = (e) => {
     if ($("#log-pause").checked) return;
     appendLog(e.data);
     scrollLog();
   };
-  logSource.addEventListener("gap", () => appendLog("… (Zeilen übersprungen)"));
+  logSource.addEventListener("gap", () => appendLog(t("log.gap")));
 }
 
 $("#log-filter").addEventListener("input", () => {
@@ -767,7 +756,7 @@ $("#log-clear").addEventListener("click", () => $("#log").replaceChildren());
 // Einstellungen
 // ---------------------------------------------------------------------------
 
-const SOURCE_LABEL = { gui: "Weboberfläche", env: ".env", standard: "Standard" };
+const SOURCE_KEYS = { gui: "src.gui", env: "src.env", standard: "src.standard" };
 
 function settingsResult(text, ok) {
   const r = $("#settings-result");
@@ -778,6 +767,7 @@ function settingsResult(text, ok) {
 async function loadSettings() {
   let data;
   try { data = await api("GET", "/settings"); } catch (err) { settingsResult(err.message, false); return; }
+  rememberFields(data.fields);
   const groups = new Map();
   for (const f of data.fields) {
     if (!groups.has(f.group)) groups.set(f.group, []);
@@ -791,7 +781,7 @@ async function loadSettings() {
   $("#settings-actions").hidden = !isAdmin() || secondary;
   $("#settings-fields").replaceChildren(...[...groups].map(([name, fields], i) => el("details",
     { class: "group", "data-group": name, open: firstLoad ? i === 0 : open.has(name) },
-    el("summary", {}, el("span", { text: name }), el("span", { class: "count", text: `${fields.length} Einstellungen` })),
+    el("summary", {}, el("span", { text: groupText(name) }), el("span", { class: "count", text: t("set.count", fields.length) })),
     ...fields.map((f) => renderField(f, secondary)),
   )));
 }
@@ -801,7 +791,7 @@ $("#settings-collapse").addEventListener("click", () => $$("#settings-fields det
 
 function syncText(sync) {
   if (!sync) return "";
-  return sync.ok ? " Auf den Sekundärknoten übertragen." : ` Sekundärknoten nicht erreicht (${sync.error}) – später «Jetzt abgleichen» in der Übersicht.`;
+  return sync.ok ? t("sync.ok") : t("sync.failed", sync.error);
 }
 
 function renderField(f, locked = false) {
@@ -813,15 +803,16 @@ function renderField(f, locked = false) {
       ...f.options.map((o) => el("option", { value: o, text: optionText(o), selected: o === f.value })));
   } else if (f.kind === "password") {
     input = el("input", { id, name: f.key, type: "password", autocomplete: "new-password", readonly: ro,
-      placeholder: f.is_set ? "•••••••• (gesetzt)" : "nicht gesetzt" });
+      placeholder: f.is_set ? t("pw.set") : t("pw.unset") });
   } else {
     input = el("input", { id, name: f.key, type: f.kind === "number" ? "number" : "text", value: f.value, readonly: ro });
   }
   const helpId = `help-${f.key}`;
-  const help = el("div", { class: "help", id: helpId, hidden: true, text: f.help });
+  const ft = fieldText(f);
+  const help = el("div", { class: "help", id: helpId, hidden: true, text: ft.help });
   const info = el("button", {
     type: "button", class: "info-btn", text: "i",
-    "aria-label": `Info zu ${f.label}`, "aria-expanded": "false", "aria-controls": helpId, title: `Info zu ${f.label}`,
+    "aria-label": t("infoAbout", ft.label), "aria-expanded": "false", "aria-controls": helpId, title: t("infoAbout", ft.label),
     onclick: () => {
       help.hidden = !help.hidden;
       info.setAttribute("aria-expanded", String(!help.hidden));
@@ -830,7 +821,7 @@ function renderField(f, locked = false) {
   if (f.help) input.setAttribute("aria-describedby", helpId);
   return el("div", { class: "field" },
     el("div", { class: "field-label" },
-      el("label", { for: id }, f.label, el("span", { class: "src", text: `(${SOURCE_LABEL[f.source] || f.source})` })),
+      el("label", { for: id }, ft.label, el("span", { class: "src", text: `(${SOURCE_KEYS[f.source] ? t(SOURCE_KEYS[f.source]) : f.source})` })),
       f.help ? info : null,
     ),
     input,
@@ -841,8 +832,8 @@ function renderField(f, locked = false) {
 
 // Ansage und Wartemusik: anhören, eigene Datei hochladen oder löschen
 const SOUND_FIELDS = {
-  RECORDING_ANNOUNCEMENT_VOICE: { kind: "announcement", name: "Ansage", fallback: "die männliche Stimme" },
-  HOLD_MUSIC_TRACK: { kind: "hold", name: "Wartemusik", fallback: "Melodie 1" },
+  RECORDING_ANNOUNCEMENT_VOICE: { kind: "announcement", name: "sound.announcement", fallback: "sound.fallbackMale" },
+  HOLD_MUSIC_TRACK: { kind: "hold", name: "sound.hold", fallback: "sound.fallbackMelody" },
 };
 
 function soundBox(cfg, select, ro) {
@@ -853,46 +844,48 @@ function soundBox(cfg, select, ro) {
   const setSrc = () => { audio.src = `${base}/${encodeURIComponent(select.value)}`; };
   select.addEventListener("change", setSrc);
   setSrc();
-  const file = el("input", { type: "file", accept: "audio/*,.wav,.mp3,.m4a,.aac,.ogg,.flac", "aria-label": `Eigene ${cfg.name} auswählen` });
+  const name = t(cfg.name);
+  const file = el("input", { type: "file", accept: "audio/*,.wav,.mp3,.m4a,.aac,.ogg,.flac", "aria-label": t("sound.choose", name) });
   const show = (info) => {
     const c = info && info.custom;
     status.textContent = c
-      ? `Eigene ${cfg.name}: ${String(c.seconds ?? "?").replace(".", ",")} s, hochgeladen ${c.modified ? timeCH(new Date(c.modified * 1000)) : ""}`
-      : `Keine eigene ${cfg.name} hochgeladen.`;
+      ? t("sound.custom", name, String(c.seconds ?? "?").replace(".", ","), c.modified ? `${dateCH(new Date(c.modified * 1000))} ${timeCH(new Date(c.modified * 1000))}` : "")
+      : t("sound.noCustom", name);
     del.hidden = !c || ro;
   };
   const report = (text, ok) => { msg.textContent = text; msg.className = "small " + (ok ? "ok" : "bad"); };
-  const upload = el("button", { type: "button", class: "btn secondary", text: "Hochladen",
+  const upload = el("button", { type: "button", class: "btn secondary", text: t("upload"),
     onclick: async () => {
       const f = file.files[0];
-      if (!f) { report("Bitte zuerst eine Datei auswählen.", false); return; }
-      if (f.size > 25 * 1024 * 1024) { report("Die Datei ist grösser als 25 MB.", false); return; }
+      if (!f) { report(t("sound.chooseFirst"), false); return; }
+      if (f.size > 25 * 1024 * 1024) { report(t("sound.tooBig"), false); return; }
       upload.disabled = true;
-      report("Wird umgewandelt …", true);
+      report(t("sound.converting"), true);
       try {
         const res = await fetch(base, { method: "POST", credentials: "same-origin",
           headers: { "X-Requested-With": "sbc-gui", "Content-Type": "application/octet-stream" }, body: f });
         const data = await res.json().catch(() => null);
         if (!res.ok) {
-          const m = (data && data.error) || `Fehler ${res.status}`;
-          if (m.startsWith("REAUTH:")) showReauth(m.replace(/^REAUTH:\s*/, ""));
-          throw new Error(m.replace(/^REAUTH:\s*/, ""));
+          const m = (data && data.error) || t("err.http", res.status);
+          const text = translateServer(m.replace(/^REAUTH:\s*/, ""));
+          if (m.startsWith("REAUTH:")) showReauth(text);
+          throw new Error(text);
         }
         show(data);
         file.value = "";
         select.value = "eigene";
         setSrc();
-        report("Hochgeladen. «Eigene Datei» ist ausgewählt – speichern und «Übernehmen», damit sie gilt." + syncText(data.sync), !data.sync || data.sync.ok);
+        report(t("sound.uploaded") + syncText(data.sync), !data.sync || data.sync.ok);
       } catch (err) {
         report(err.message, false);
       } finally {
         upload.disabled = false;
       }
     } });
-  const del = el("button", { type: "button", class: "btn secondary", text: "Eigene löschen", hidden: true,
+  const del = el("button", { type: "button", class: "btn secondary", text: t("sound.delete"), hidden: true,
     onclick: async () => {
-      if (!confirm(`Eigene ${cfg.name} löschen? Ist «Eigene Datei» gewählt, gilt danach ${cfg.fallback}.`)) return;
-      try { const r = await api("DELETE", `/sounds/${cfg.kind}`); show(r); setSrc(); report("Gelöscht." + syncText(r.sync), true); }
+      if (!confirm(t("sound.deleteConfirm", name, t(cfg.fallback)))) return;
+      try { const r = await api("DELETE", `/sounds/${cfg.kind}`); show(r); setSrc(); report(t("sound.deleted") + syncText(r.sync), true); }
       catch (err) { report(err.message, false); }
     } });
   api("GET", `/sounds/${cfg.kind}`).then(show).catch(() => show(null));
@@ -911,7 +904,7 @@ $("#settings-form").addEventListener("submit", async (e) => {
   for (const input of $$("#settings-fields [name]")) values[input.name] = input.value;
   try {
     const r = await api("PUT", "/settings", { values });
-    settingsResult("Gespeichert. Wirksam nach «Übernehmen»." + syncText(r.sync), !r.sync || r.sync.ok);
+    settingsResult(t("set.saved") + syncText(r.sync), !r.sync || r.sync.ok);
     loadSettings();
     refreshStatus();
   } catch (err) {
@@ -922,19 +915,15 @@ $("#settings-form").addEventListener("submit", async (e) => {
 async function applySettings(mode) {
   const both = clusterRole === "primary";
   const text = mode === "now"
-    ? (both
-      ? "Beide Knoten jetzt nacheinander neu starten? Zuerst der Sekundärknoten, danach dieser. Gespräche auf dem jeweiligen Knoten werden getrennt."
-      : "FreeSWITCH jetzt neu starten? Alle laufenden Gespräche werden getrennt.")
-    : (both
-      ? "Beide Knoten neu starten, sobald dort gerade kein Gespräch läuft? Bis dahin werden Anrufe normal vermittelt."
-      : "FreeSWITCH neu starten, sobald gerade kein Gespräch läuft? Bis dahin werden Anrufe normal vermittelt.");
+    ? t(both ? "apply.nowBoth" : "apply.now")
+    : t(both ? "apply.gracefulBoth" : "apply.graceful");
   if (!confirm(text)) return;
   try {
     const r = await api("POST", "/apply", { mode });
     let msg = mode === "now"
-      ? (r.staggered ? "Neustart läuft: zuerst der Sekundärknoten, danach dieser (bis 3 Minuten) …" : "FreeSWITCH startet neu …")
-      : "Neustart vorgemerkt. Mit «Neustart abbrechen» lässt er sich zurücknehmen.";
-    if (r.peer && !r.peer.ok) msg += ` Sekundärknoten nicht erreicht: ${r.peer.error}`;
+      ? (r.staggered ? t("apply.staggered") : t("apply.restarting"))
+      : t("apply.scheduled");
+    if (r.peer && !r.peer.ok) msg += t("apply.peerFailed", r.peer.error);
     settingsResult(msg, !(r.peer && !r.peer.ok));
     if (mode === "graceful") offerCancel();
     setTimeout(refreshStatus, 3000);
@@ -945,18 +934,18 @@ async function applySettings(mode) {
 
 function offerCancel() {
   if ($("#cancel-shutdown")) return;
-  const btn = el("button", { type: "button", id: "cancel-shutdown", class: "btn secondary", text: "Neustart abbrechen",
-    onclick: async () => { await cancelShutdown(); settingsResult("Neustart abgebrochen.", true); } });
+  const btn = el("button", { type: "button", id: "cancel-shutdown", class: "btn secondary", text: t("cancelRestart"),
+    onclick: async () => { await cancelShutdown(); settingsResult(t("restartCancelled"), true); } });
   $(".form-actions").append(btn);
 }
 
 $("#apply-graceful").addEventListener("click", () => applySettings("graceful"));
 $("#apply-now").addEventListener("click", () => applySettings("now"));
 $("#settings-reset").addEventListener("click", async () => {
-  if (!confirm("Alle in der Weboberfläche geänderten Werte verwerfen? Danach gelten wieder die Werte aus der .env (nach «Übernehmen»).")) return;
+  if (!confirm(t("reset.confirm"))) return;
   try {
     await api("DELETE", "/settings");
-    settingsResult("Zurückgesetzt. Wirksam nach «Übernehmen».", true);
+    settingsResult(t("reset.done"), true);
     loadSettings();
   } catch (err) {
     settingsResult(err.message, false);
@@ -975,8 +964,8 @@ function inlineCode(text) {
 async function loadVersion() {
   let v;
   try { v = await api("GET", "/version"); } catch { return; }
-  const build = [`Version ${v.version}`, `Commit ${v.commit}`];
-  if (v.build_date) build.push(`Build ${v.build_date}`);
+  const build = [t("version", v.version), t("ver.commit", v.commit)];
+  if (v.build_date) build.push(t("ver.build", v.build_date));
   $("#build-info").textContent = build.join(" · ");
   $("#changelog").replaceChildren(...v.releases.map((r) => el("div", { class: "card release" },
     el("h2", {}, r.version, el("span", { class: "date", text: r.date ? dateCH(new Date(r.date)) : "" })),
@@ -987,6 +976,20 @@ async function loadVersion() {
 // ---------------------------------------------------------------------------
 // Start
 // ---------------------------------------------------------------------------
+
+// Sprache wechseln: statische Texte sofort, Listen und Einstellungen neu zeichnen
+$$("select.lang-select").forEach((s) => s.addEventListener("change", () => setLang(s.value)));
+document.addEventListener("langchange", () => {
+  if (!me) { showLogin(); return; }
+  $("#user-role").textContent = isAdmin() ? t("role.admin") : t("role.reader");
+  $("#version-link").textContent = t("version", me.version);
+  refreshStatus();
+  refreshCalls();
+  renderHistory();
+  if (!$("#tab-settings").hidden) loadSettings();
+  if (!$("#tab-version").hidden) loadVersion();
+});
+applyI18n();
 
 (async () => {
   try {

@@ -163,6 +163,8 @@ Die Weboberfläche ist ein eigener Container (`gui`), geschrieben in Rust (axum)
 | Einstellungen | Provider-Zugang, Rufnummernformat, erlaubte Netze, Ländervorwahl, Mehrwertnummern-Sperre, Loglevel, TLS-Prüfung – jeweils mit Erklärung hinter dem Info-Symbol |
 | Version | Build-Angaben und Changelog |
 
+Die Weboberfläche gibt es in Deutsch, Englisch, Französisch und Italienisch; die Sprache lässt sich unten in der Seitenleiste und auf der Anmeldeseite wählen. Das Changelog ist auf Deutsch.
+
 ### Anrufverlauf
 
 Die Weboberfläche speichert zu jedem beendeten Gespräch die Metadaten: Beginn, Ende, Dauer, Richtung, Nummern, Ergebnis (Hangup-Cause, SIP-Status), wer aufgelegt hat, Codec und SIP Call-ID, dazu pro Seite (Provider und Teams) IP-Adresse, Gegenstelle (User-Agent), Gateway, Codecs, Verschlüsselung, Paketzahlen, verlorene Pakete und Sprachqualität (MOS). Ein Klick auf ein Gespräch zeigt diese Details. Filtern lässt sich nach Nummer, Richtung, Ergebnis, Inland/Ausland (Symbol bei der externen Nummer), aufgezeichneten Gesprächen und Gesprächen mit Ton-Problem; «Als CSV exportieren» lädt die gefilterten Einträge herunter. Gesprächsinhalte werden im Verlauf nie gespeichert.

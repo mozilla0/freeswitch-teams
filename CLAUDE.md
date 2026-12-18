@@ -1,6 +1,6 @@
 # Regeln für dieses Repo
 
-- **Sprache:** Oberfläche, Doku und Code-Kommentare auf Deutsch, Schweizer Rechtschreibung (ss statt ß).
+- **Sprache:** Doku und Code-Kommentare auf Deutsch, Schweizer Rechtschreibung (ss statt ß). Die Weboberfläche gibt es in Deutsch, Englisch, Französisch und Italienisch: neue Texte in `gui/web/i18n.js` in allen vier Sprachen (statisch per `data-i18n`, dynamisch mit `t()`), neue Einstellungen mit Bezeichnung und Erklärung in `FIELD_TEXT`, neue Meldungen des Servers in `SERVER_MESSAGES`.
 - **Providerneutral:** Keine Provider- oder Firmennamen in Code, Konfiguration und Doku. Profil, Gateway und Variablen heissen `provider` bzw. `PROVIDER_*`.
 - **Changelog-Pflicht:** Jede Änderung, die Nutzer oder Betrieb betrifft, kommt im selben Commit in `CHANGELOG.md` (Keep a Changelog, Abschnitte nur Neu / Geändert / Behoben / Sicherheit, Kopf `## [x.y.z] – JJJJ-MM-TT`).
 - **Version:** Die oberste Version im Changelog ist die App-Version. `gui/Cargo.toml` (und `Cargo.lock`) mitziehen. SemVer: neue Funktion → Minor, Fehlerbehebung → Patch.

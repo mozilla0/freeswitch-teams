@@ -4,7 +4,7 @@
 
 FreeSWITCH as a session border controller (SBC) between **Microsoft Teams Direct Routing** and **any SIP trunk with registration**. Runs as a Docker container on a Linux server or VPS, with a web interface written in Rust for status, calls, log and settings. Sign-in to the web interface only via Microsoft Entra ID with MFA.
 
-The web interface and the built-in announcements are in German (Swiss spelling). Number normalisation is designed for Switzerland and can be adapted in the dial plan.
+The web interface is available in German, English, French and Italian; the built-in recording announcement is in German. Number normalisation is designed for Switzerland and can be adapted in the dial plan.
 
 ```
 Teams (sip/sip2/sip3.pstnhub.microsoft.com)
@@ -164,6 +164,8 @@ The web interface is a separate container (`gui`), written in Rust (axum). It ta
 | Log | Live FreeSWITCH log with filter, pause and follow (admins only) |
 | Settings | Provider access, number format, allowed networks, country code, premium-rate block, log level, TLS verification – each with an explanation behind the info icon |
 | Version | Build details and changelog |
+
+The web interface is available in German, English, French and Italian; the language can be chosen at the bottom of the sidebar and on the sign-in page. The changelog is in German.
 
 ### Call history
 
