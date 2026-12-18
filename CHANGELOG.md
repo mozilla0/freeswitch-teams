@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.14.1] – 2026-12-18
+
+### Behoben
+
+- Weiterleitung aus Teams an einen Teams-Benutzer (z. B. durch einen Bot oder eine Vermittlung): Teams schickt dabei ein REFER ohne Benutzerteil im Refer-To. FreeSWITCH bestätigte es mit 202, führte es aber nie aus; der Anruf blieb stumm, bis Teams mit 481 abbrach. FreeSWITCH ist dafür gepatcht, der Kontext `refer` nimmt Ziele mit und ohne Benutzerteil an
+
 ## [0.14.0] – 2026-12-18
 
 ### Neu

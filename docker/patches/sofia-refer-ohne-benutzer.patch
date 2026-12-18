@@ -1,0 +1,15 @@
+--- a/src/mod/endpoints/mod_sofia/sofia.c
++++ b/src/mod/endpoints/mod_sofia/sofia.c
+@@ -9055,6 +9055,12 @@
+ 			exten = (char *) refer_to->r_url->url_user;
+ 		}
+ 
++		/* Refer-To ohne Benutzerteil (Teams bei Weiterleitung an einen Teams-Benutzer):
++		   Platzhalter, das Ziel liest der Dialplan aus sip_refer_to */
++		if (zstr(exten)) {
++			exten = switch_core_session_strdup(session, "refer-ohne-benutzer");
++		}
++
+ 		if (refer_to->r_url->url_params) {
+ 			switch_channel_set_variable(tech_pvt->channel, "sip_refer_to_params", refer_to->r_url->url_params);
+ 		}

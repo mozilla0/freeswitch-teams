@@ -39,6 +39,9 @@ RUN ldconfig
 
 RUN git clone --depth 1 --branch ${FREESWITCH_VERSION} https://github.com/signalwire/freeswitch.git
 COPY docker/modules.conf /usr/src/freeswitch/modules.conf
+# Eigene Korrekturen an FreeSWITCH (siehe Kommentar in der jeweiligen Datei)
+COPY docker/patches/ /usr/src/patches/
+RUN cd freeswitch && for p in /usr/src/patches/*.patch; do git apply --verbose "$p"; done
 
 RUN cd freeswitch \
  && ./bootstrap.sh -j \

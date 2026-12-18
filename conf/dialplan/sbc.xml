@@ -362,6 +362,9 @@
     Teams schickt beim Weiterleiten ein REFER. FreeSWITCH übergibt das
     Gesprächsbein auf der Provider-Seite an diesen Kontext; sip_refer_to
     enthält das Ziel (immer bei Microsoft, inkl. x-m/x-t-Parametern).
+    Bei Weiterleitung an einen Teams-Benutzer fehlt im Refer-To der
+    Benutzerteil (sip:sip.pstnhub.microsoft.com;x-m=…;x-t=…); dafür ist
+    FreeSWITCH gepatcht (docker/patches/sofia-refer-ohne-benutzer.patch).
     Es wird ein neuer Anruf genau an diese URI aufgebaut, Referred-By
     wird automatisch mitgeschickt.
     =====================================================================
@@ -369,7 +372,7 @@
   <context name="refer">
     <extension name="refer-to-teams">
       <!-- Nur Ziele bei Microsoft (*.pstnhub.microsoft.com) – kein offenes Relais -->
-      <condition field="${sip_refer_to}" expression="^&lt;?(sips?:[^@&gt;]+@[A-Za-z0-9.-]+\.pstnhub\.microsoft\.com(?:[:;?][^&gt;]*)?)&gt;?$">
+      <condition field="${sip_refer_to}" expression="^&lt;?(sips?:(?:[^@&gt;]+@)?[A-Za-z0-9.-]+\.pstnhub\.microsoft\.com(?:[:;?][^&gt;]*)?)&gt;?$">
         <action application="set" data="refer_uri=$1"/>
         <action application="unset" data="sip_refer_to"/>
         <action application="unset" data="sip_h_X-FS-Refer-Params"/>
