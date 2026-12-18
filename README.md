@@ -206,6 +206,20 @@ sudo certbot certonly --authenticator dns-<anbieter> \
 
 Ist Port 80 frei, geht auch `certbot certonly --standalone -d sbc.example.ch`.
 
+### Zertifikat aus Traefik übernehmen (z. B. Pangolin)
+
+Belegt ein Traefik-Reverse-Proxy Port 80 und bietet der DNS-Anbieter keine API, holt Traefik das Zertifikat. Das Skript übernimmt es daraus:
+
+1. Im Reverse Proxy eine HTTPS-Ressource für `SBC_FQDN` anlegen, z. B. mit Ziel `http://172.17.0.1:8088`. Die Ressource darf jeden Zugriff sperren (Regel «Zugriff blockieren» für den Pfad `/*`), Traefik holt und erneuert das Zertifikat trotzdem.
+2. Nach ein bis zwei Minuten übernehmen und täglichen Timer einrichten:
+
+```bash
+sudo apt install -y jq
+sudo scripts/tls-from-traefik.sh --install
+```
+
+Das Skript sucht die `acme.json` an den üblichen Orten (sonst `ACME_JSON=<Pfad>` setzen), legt Zertifikat und Schlüssel unter `/etc/freeswitch-teams/tls` ab, passt `TLS_HOST_DIR`, `TLS_FULLCHAIN` und `TLS_PRIVKEY` in der `.env` an und lädt FreeSWITCH bei einem neuen Zertifikat neu. Der certbot-Hook unten wird dann nicht gebraucht.
+
 ### Automatische Erneuerung
 
 ```bash
@@ -358,6 +372,7 @@ deploy/
 scripts/
   firewall.sh               nftables-Regeln
   certbot-deploy-hook.sh    Hook für die Zertifikatserneuerung (SIP/TLS)
+  tls-from-traefik.sh       SIP/TLS-Zertifikat aus der acme.json von Traefik übernehmen
   gui-cert.sh               Zertifikat der Weboberfläche für Entra ID erzeugen
   entra-app.ps1             App-Registrierung in Entra ID
   teams-setup.ps1           Teams-Konfiguration per PowerShell

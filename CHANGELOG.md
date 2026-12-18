@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.4.0] – 2026-12-18
+
+### Neu
+
+- `scripts/tls-from-traefik.sh` übernimmt das SIP/TLS-Zertifikat aus der `acme.json` eines Traefik-Reverse-Proxys (z. B. Pangolin), wenn Port 80 belegt ist und keine DNS-Challenge möglich ist. Mit `--install` als täglicher systemd-Timer, bei neuem Zertifikat wird FreeSWITCH ohne Gesprächsabbruch neu geladen
+
 ## [0.3.1] – 2026-12-18
 
 ### Behoben
