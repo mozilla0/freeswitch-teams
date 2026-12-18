@@ -31,6 +31,7 @@ pub struct AppState {
     pub cfg: Config,
     pub logs: Arc<LogHub>,
     pub cdr: Arc<crate::cdr::CdrStore>,
+    pub cluster: Option<Arc<crate::cluster::Cluster>>,
     pub entra: Entra,
     /// Laufzeit von FreeSWITCH (Sekunden) beim Anfordern eines Neustarts «elegant».
     /// FreeSWITCH meldet einen vorgemerkten Neustart nicht selbst, darum merkt sich die GUI ihn.
@@ -530,10 +531,8 @@ fn settings_pending(cfg: &Config, uptime_sec: u64) -> bool {
     modified > started
 }
 
-pub async fn status(
-    State(state): State<Shared>,
-    Extension(user): Extension<auth::SessionUser>,
-) -> ApiResult<Json<Value>> {
+/// Status dieses Knotens (ohne benutzerabhängige Angaben).
+pub async fn node_status(state: &AppState) -> ApiResult<Value> {
     let cfg = &state.cfg;
     let out = esl::api_many(
         &cfg.esl_addr,
@@ -561,7 +560,7 @@ pub async fn status(
             None => false,
         }
     };
-    Ok(Json(json!({
+    Ok(json!({
         "version": out[0].trim(),
         "uptime_sec": uptime_sec,
         "sessions": { "active": active, "peak": peak, "max": max },
@@ -577,14 +576,79 @@ pub async fn status(
             .map(|(v, _)| v == "none")
             .unwrap_or(false),
         "fraud_alert": state.cdr.fraud_alert(&cfg.settings_file).await,
-        // Zertifikat der App bei Entra ID: nur für Admins
-        "entra_cert": (user.role == Role::Admin).then(|| json!({
+        "gui_version": crate::version::VERSION,
+        "settings_hash": state.cluster.as_ref().map(|c| crate::cluster::settings_hash(
+            &settings::load_overrides(&cfg.settings_file), &c.no_sync)),
+    }))
+}
+
+/// Kurzfassung eines Knotenstatus für die Übersicht «Knoten».
+fn node_summary(name: &str, role: &str, st: Result<&Value, &str>) -> Value {
+    match st {
+        Ok(st) => {
+            let gws = st["gateways"].as_array().cloned().unwrap_or_default();
+            let up = gws.iter().filter(|g| g["status"] == "UP").count();
+            let provider_reg = gws
+                .iter()
+                .any(|g| g["name"] == "provider" && g["state"] == "REGED");
+            json!({
+                "name": name, "role": role, "reachable": true,
+                "version": st["gui_version"], "fs_version": st["version"],
+                "uptime_sec": st["uptime_sec"], "sessions": st["sessions"],
+                "gateways_up": up, "gateways_total": gws.len(),
+                "provider_registered": provider_reg,
+                "settings_hash": st["settings_hash"],
+                "shutdown_pending": st["shutdown_pending"],
+            })
+        }
+        Err(e) => json!({ "name": name, "role": role, "reachable": false, "error": e }),
+    }
+}
+
+pub async fn status(
+    State(state): State<Shared>,
+    Extension(user): Extension<auth::SessionUser>,
+) -> ApiResult<Json<Value>> {
+    let mut st = node_status(&state).await?;
+    // Zertifikat der App bei Entra ID: nur für Admins
+    st["entra_cert"] = if user.role == Role::Admin {
+        json!({
             "subject": state.entra.cert.subject,
             "not_after": state.entra.cert.not_after,
             "days_left": state.entra.cert.days_left(),
             "sha1": state.entra.cert.sha1,
-        })),
-    })))
+        })
+    } else {
+        Value::Null
+    };
+    if let Some(c) = &state.cluster {
+        let local = node_summary(&c.name, c.role.as_str(), Ok(&st));
+        let mut nodes = vec![local];
+        let mut differ = false;
+        if c.is_primary() {
+            let peer = c.call("status", &json!({})).await;
+            let peer_name = peer
+                .as_ref()
+                .ok()
+                .and_then(|p| p["node"].as_str().map(str::to_string))
+                .unwrap_or_else(|| "Sekundärknoten".into());
+            if let Ok(p) = &peer {
+                differ = p["status"]["settings_hash"] != st["settings_hash"];
+            }
+            nodes.push(node_summary(
+                &peer_name,
+                "secondary",
+                peer.as_ref().map(|p| &p["status"]).map_err(String::as_str),
+            ));
+        }
+        st["cluster"] = json!({
+            "role": c.role.as_str(),
+            "name": c.name,
+            "nodes": nodes,
+            "settings_differ": differ,
+        });
+    }
+    Ok(Json(st))
 }
 
 // ---------------------------------------------------------------------------
@@ -607,12 +671,8 @@ fn mask_number(n: &str) -> String {
     format!("{start}…{end}")
 }
 
-pub async fn calls(
-    State(state): State<Shared>,
-    Extension(user): Extension<auth::SessionUser>,
-) -> ApiResult<Json<Value>> {
-    let admin = user.role == Role::Admin;
-    let num = |v: String| if admin { v } else { mask_number(&v) };
+/// Laufende Gespräche dieses Knotens (volle Nummern).
+pub async fn node_calls(state: &AppState) -> ApiResult<Vec<Value>> {
     let cfg = &state.cfg;
     let raw = esl::api(
         &cfg.esl_addr,
@@ -626,7 +686,7 @@ pub async fn calls(
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    let calls: Vec<Value> = rows
+    Ok(rows
         .iter()
         .map(|r| {
             json!({
@@ -635,8 +695,8 @@ pub async fn calls(
                 "direction": s(r, "direction"),
                 "a_channel": s(r, "name"),
                 "b_channel": s(r, "b_name"),
-                "cid_num": num(s(r, "cid_num")),
-                "dest": num(s(r, "dest")),
+                "cid_num": s(r, "cid_num"),
+                "dest": s(r, "dest"),
                 "callstate": s(r, "callstate"),
                 "a_codec": s(r, "read_codec"),
                 "b_codec": s(r, "b_read_codec"),
@@ -644,20 +704,94 @@ pub async fn calls(
                 "b_secure": s(r, "b_secure"),
             })
         })
+        .collect())
+}
+
+fn local_node_name(state: &AppState) -> String {
+    state
+        .cluster
+        .as_ref()
+        .map(|c| c.name.clone())
+        .unwrap_or_default()
+}
+
+pub async fn calls(
+    State(state): State<Shared>,
+    Extension(user): Extension<auth::SessionUser>,
+) -> ApiResult<Json<Value>> {
+    let admin = user.role == Role::Admin;
+    let mut all: Vec<Value> = node_calls(&state)
+        .await?
+        .into_iter()
+        .map(|mut c| {
+            c["node"] = json!(local_node_name(&state));
+            c
+        })
         .collect();
-    Ok(Json(json!({ "calls": calls })))
+    let mut peer_error = None;
+    if let Some(c) = state.cluster.as_ref().filter(|c| c.is_primary()) {
+        match c.call("calls", &json!({})).await {
+            Ok(v) => {
+                let node = v["node"].clone();
+                for mut call in v["calls"].as_array().cloned().unwrap_or_default() {
+                    call["node"] = node.clone();
+                    all.push(call);
+                }
+            }
+            Err(e) => peer_error = Some(e),
+        }
+    }
+    if !admin {
+        for c in &mut all {
+            for k in ["cid_num", "dest"] {
+                let masked = mask_number(c[k].as_str().unwrap_or(""));
+                c[k] = json!(masked);
+            }
+        }
+    }
+    Ok(Json(json!({ "calls": all, "peer_error": peer_error })))
 }
 
 fn valid_uuid(u: &str) -> bool {
     u.len() == 36 && u.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
+#[derive(Deserialize)]
+pub struct NodeQuery {
+    node: Option<String>,
+}
+
+pub async fn node_hangup(state: &AppState, uuid: &str) -> ApiResult<String> {
+    if !valid_uuid(uuid) {
+        return Err(bad_request("Ungültige UUID"));
+    }
+    let cfg = &state.cfg;
+    let res = esl::api(
+        &cfg.esl_addr,
+        &cfg.esl_password,
+        &format!("uuid_kill {uuid} MANAGER_REQUEST"),
+    )
+    .await?;
+    Ok(res.trim().to_string())
+}
+
 pub async fn hangup(
     State(state): State<Shared>,
     Extension(user): Extension<auth::SessionUser>,
     Path(uuid): Path<String>,
+    Query(q): Query<NodeQuery>,
 ) -> ApiResult<Json<Value>> {
     require_admin(&user)?;
+    if let (Some(c), Some(node)) = (state.cluster.as_ref(), q.node.as_deref()) {
+        if c.is_primary() && node != c.name {
+            let res = c
+                .call("hangup", &json!({ "uuid": uuid }))
+                .await
+                .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))?;
+            tracing::info!("Gespräch {uuid} auf {node} beendet durch {}", user.upn);
+            return Ok(Json(json!({ "result": res["result"] })));
+        }
+    }
     if !valid_uuid(&uuid) {
         return Err(bad_request("Ungültige UUID"));
     }
@@ -723,11 +857,37 @@ pub async fn history(
             json!({ "enabled": false, "retention_days": 0, "calls": [] }),
         ));
     }
-    let rows = store.query(q.days.unwrap_or(7), chrono::Utc::now()).await;
+    let days = q.days.unwrap_or(7);
+    let local = local_node_name(&state);
+    let mut rows: Vec<Value> = store
+        .query(days, chrono::Utc::now())
+        .await
+        .into_iter()
+        .map(|r| {
+            let mut v = json!(r);
+            v["node"] = json!(local);
+            v
+        })
+        .collect();
+    let mut peer_error = None;
+    if let Some(c) = state.cluster.as_ref().filter(|c| c.is_primary()) {
+        match c.call("history", &json!({ "days": days })).await {
+            Ok(v) => {
+                let node = v["node"].clone();
+                for mut r in v["calls"].as_array().cloned().unwrap_or_default() {
+                    r["node"] = node.clone();
+                    rows.push(r);
+                }
+                rows.sort_by_key(|r| std::cmp::Reverse(r["start"].as_i64().unwrap_or(0)));
+            }
+            Err(e) => peer_error = Some(e),
+        }
+    }
     Ok(Json(json!({
         "enabled": true,
         "retention_days": store.retention_days(),
         "calls": rows,
+        "peer_error": peer_error,
     })))
 }
 
@@ -805,12 +965,84 @@ pub struct SettingsUpdate {
     values: BTreeMap<String, String>,
 }
 
+/// Auf dem Sekundärknoten werden Einstellungen vom Primärknoten verwaltet.
+fn require_not_secondary(state: &AppState) -> ApiResult<()> {
+    if state.cluster.as_ref().is_some_and(|c| !c.is_primary()) {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Dieser Knoten wird vom Primärknoten verwaltet. Einstellungen dort ändern.".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Einstellungen an den Sekundärknoten übertragen (ohne CLUSTER_NO_SYNC).
+async fn sync_settings(state: &AppState) -> Option<Result<(), String>> {
+    let c = state.cluster.as_ref().filter(|c| c.is_primary())?;
+    let mut values = settings::load_overrides(&state.cfg.settings_file);
+    values.retain(|k, _| !c.no_sync.contains(k));
+    Some(
+        c.call("settings", &json!({ "values": values }))
+            .await
+            .map(|_| ()),
+    )
+}
+
+fn sync_json(r: Option<Result<(), String>>) -> Value {
+    match r {
+        None => Value::Null,
+        Some(Ok(())) => json!({ "ok": true }),
+        Some(Err(e)) => json!({ "ok": false, "error": e }),
+    }
+}
+
+/// Vom Primärknoten übertragene Einstellungen speichern. Werte in CLUSTER_NO_SYNC
+/// (z. B. eigene Zugangsdaten beim Provider) bleiben auf diesem Knoten erhalten.
+pub fn store_synced_settings(
+    state: &AppState,
+    incoming: BTreeMap<String, String>,
+) -> Result<usize, String> {
+    let c = state.cluster.as_ref().ok_or("Kein Cluster konfiguriert")?;
+    if c.is_primary() {
+        return Err("Der Primärknoten nimmt keine Einstellungen entgegen".into());
+    }
+    let path = &state.cfg.settings_file;
+    let mut next: BTreeMap<String, String> = settings::load_overrides(path)
+        .into_iter()
+        .filter(|(k, _)| c.no_sync.contains(k))
+        .collect();
+    for (k, v) in incoming {
+        if c.no_sync.contains(&k) {
+            continue;
+        }
+        settings::field(&k).ok_or(format!("Unbekannte Einstellung: {k}"))?;
+        settings::validate(&k, &v)?;
+        next.insert(k, v);
+    }
+    settings::save(path, &next).map_err(|e| e.to_string())?;
+    Ok(next.len())
+}
+
+pub async fn sync_now(
+    State(state): State<Shared>,
+    Extension(user): Extension<auth::SessionUser>,
+) -> ApiResult<Json<Value>> {
+    require_admin(&user)?;
+    let r = sync_settings(&state).await;
+    tracing::info!(
+        "Einstellungen an Sekundärknoten übertragen durch {}",
+        user.upn
+    );
+    Ok(Json(json!({ "sync": sync_json(r) })))
+}
+
 pub async fn put_settings(
     State(state): State<Shared>,
     Extension(user): Extension<auth::SessionUser>,
     Json(body): Json<SettingsUpdate>,
 ) -> ApiResult<Json<Value>> {
     require_admin(&user)?;
+    require_not_secondary(&state)?;
     let path = &state.cfg.settings_file;
     let mut current = settings::load_overrides(path);
     let effective = settings::effective(path);
@@ -845,7 +1077,10 @@ pub async fn put_settings(
         user.upn,
         current.len()
     );
-    Ok(Json(json!({ "saved": current.len() })))
+    let sync = sync_settings(&state).await;
+    Ok(Json(
+        json!({ "saved": current.len(), "sync": sync_json(sync) }),
+    ))
 }
 
 pub async fn reset_settings(
@@ -853,6 +1088,7 @@ pub async fn reset_settings(
     Extension(user): Extension<auth::SessionUser>,
 ) -> ApiResult<Json<Value>> {
     require_admin(&user)?;
+    require_not_secondary(&state)?;
     match std::fs::remove_file(&state.cfg.settings_file) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -862,7 +1098,8 @@ pub async fn reset_settings(
         "Einstellungen der Weboberfläche zurückgesetzt durch {}",
         user.upn
     );
-    Ok(Json(json!({ "reset": true })))
+    let sync = sync_settings(&state).await;
+    Ok(Json(json!({ "reset": true, "sync": sync_json(sync) })))
 }
 
 #[derive(Deserialize)]
@@ -872,20 +1109,16 @@ pub struct ApplyRequest {
 
 /// Übernimmt die Einstellungen, indem FreeSWITCH beendet wird. Docker startet den
 /// Container neu, und fs-prepare.sh erzeugt die Konfiguration mit den neuen Werten.
-pub async fn apply(
-    State(state): State<Shared>,
-    Extension(user): Extension<auth::SessionUser>,
-    Json(body): Json<ApplyRequest>,
-) -> ApiResult<(StatusCode, Json<Value>)> {
-    require_admin(&user)?;
-    let cmd = match body.mode.as_str() {
+/// FreeSWITCH auf diesem Knoten neu starten («graceful» oder «now»).
+pub async fn node_apply(state: &AppState, mode: &str) -> ApiResult<()> {
+    let cmd = match mode {
         "graceful" => "fsctl shutdown elegant",
         "now" => "fsctl shutdown",
         _ => return Err(bad_request("mode muss graceful oder now sein")),
     };
     let cfg = &state.cfg;
-    tracing::info!("Übernehmen der Einstellungen durch {}: {cmd}", user.upn);
-    if body.mode == "graceful" {
+    tracing::info!("Übernehmen der Einstellungen: {cmd}");
+    if mode == "graceful" {
         let uptime = esl::api(&cfg.esl_addr, &cfg.esl_password, "uptime").await?;
         *state.shutdown_requested.lock().await = Some(uptime.trim().parse().unwrap_or(0));
     }
@@ -895,7 +1128,118 @@ pub async fn apply(
         esl::api(&cfg.esl_addr, &cfg.esl_password, cmd),
     )
     .await;
-    Ok((StatusCode::ACCEPTED, Json(json!({ "accepted": true }))))
+    Ok(())
+}
+
+pub async fn apply(
+    State(state): State<Shared>,
+    Extension(user): Extension<auth::SessionUser>,
+    Json(body): Json<ApplyRequest>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    require_admin(&user)?;
+    require_not_secondary(&state)?;
+    if body.mode != "graceful" && body.mode != "now" {
+        return Err(bad_request("mode muss graceful oder now sein"));
+    }
+    tracing::info!("Übernehmen ({}) durch {}", body.mode, user.upn);
+    let Some(c) = state.cluster.clone().filter(|c| c.is_primary()) else {
+        node_apply(&state, &body.mode).await?;
+        return Ok((StatusCode::ACCEPTED, Json(json!({ "accepted": true }))));
+    };
+    if body.mode == "graceful" {
+        // Beide warten, bis kein Gespräch läuft – Teams weicht bei Bedarf auf den anderen aus
+        let peer = c.call("apply", &json!({ "mode": "graceful" })).await;
+        node_apply(&state, "graceful").await?;
+        return Ok((
+            StatusCode::ACCEPTED,
+            Json(json!({ "accepted": true, "peer": sync_json(Some(peer.map(|_| ()))) })),
+        ));
+    }
+    // Sofort: nacheinander, damit immer ein Knoten Anrufe annimmt
+    let st = state.clone();
+    tokio::spawn(async move {
+        if let Err(e) = c.call("apply", &json!({ "mode": "now" })).await {
+            tracing::warn!("Neustart des Sekundärknotens fehlgeschlagen: {e}");
+        }
+        // Warten, bis der Sekundärknoten wieder Gespräche vermitteln kann (höchstens 3 Minuten)
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        for _ in 0..34 {
+            if let Ok(v) = c.call("status", &json!({})).await {
+                let ok = v["status"]["profiles"]
+                    .as_array()
+                    .map(|p| {
+                        !p.is_empty()
+                            && p.iter()
+                                .all(|p| p["state"].as_str().unwrap_or("").starts_with("RUNNING"))
+                    })
+                    .unwrap_or(false);
+                if ok {
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
+        if let Err(e) = node_apply(&st, "now").await {
+            tracing::warn!("Neustart dieses Knotens fehlgeschlagen: {}", e.1);
+        }
+    });
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(json!({ "accepted": true, "staggered": true })),
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// Knoten-Schnittstelle (nur über CLUSTER_BIND erreichbar)
+// ---------------------------------------------------------------------------
+
+pub async fn cluster_endpoint(
+    State(state): State<Shared>,
+    Path(op): Path<String>,
+    Json(env): Json<crate::cluster::Envelope>,
+) -> Response {
+    let Some(c) = state.cluster.clone() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let req = match c.open(&format!("req|{op}"), &env).await {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::warn!("Knoten-Schnittstelle: Anfrage «{op}» abgewiesen: {e}");
+            return (StatusCode::FORBIDDEN, "abgewiesen").into_response();
+        }
+    };
+    let result: Result<Value, String> = async {
+        match op.as_str() {
+            "status" => Ok(json!({ "status": node_status(&state).await.map_err(|e| e.1)? })),
+            "calls" => Ok(json!({ "calls": node_calls(&state).await.map_err(|e| e.1)? })),
+            "history" => {
+                let days = req["days"].as_u64().unwrap_or(7) as u32;
+                let rows = state.cdr.query(days, chrono::Utc::now()).await;
+                Ok(json!({ "calls": rows }))
+            }
+            "hangup" => {
+                let uuid = req["uuid"].as_str().unwrap_or("");
+                Ok(json!({ "result": node_hangup(&state, uuid).await.map_err(|e| e.1)? }))
+            }
+            "settings" => {
+                let values: BTreeMap<String, String> =
+                    serde_json::from_value(req["values"].clone()).map_err(|e| e.to_string())?;
+                let n = store_synced_settings(&state, values)?;
+                tracing::info!("Einstellungen vom Primärknoten übernommen ({n} Werte)");
+                Ok(json!({ "saved": n }))
+            }
+            "apply" => {
+                let mode = req["mode"].as_str().unwrap_or("");
+                node_apply(&state, mode).await.map_err(|e| e.1)?;
+                Ok(json!({ "accepted": true }))
+            }
+            _ => Err("Unbekannter Vorgang".into()),
+        }
+    }
+    .await;
+    let mut body = result.unwrap_or_else(|e| json!({ "error": e }));
+    body["node"] = json!(c.name);
+    Json(c.seal(&format!("res|{op}"), &body)).into_response()
 }
 
 #[cfg(test)]

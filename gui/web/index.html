@@ -86,6 +86,18 @@
           </div>
         </div>
 
+        <div id="cluster-card" class="card" hidden>
+          <h2>Knoten (Hochverfügbarkeit)</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Knoten</th><th>Rolle</th><th>Erreichbar</th><th>Version</th><th>Laufzeit</th><th>Gespräche</th><th>Teams-Gateways</th><th>Provider</th><th>Einstellungen</th></tr>
+              </thead>
+              <tbody id="cluster-nodes"></tbody>
+            </table>
+          </div>
+        </div>
+
         <div class="card admin-only">
           <h2>Aktionen</h2>
           <div class="actions">
@@ -132,7 +144,7 @@
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>Beginn</th><th>Dauer</th><th>Richtung</th><th>Von</th><th>Nach</th><th>Zustand</th><th>Codec</th><th>Verschlüsselt (SRTP)</th><th class="admin-only"></th></tr>
+                <tr><th class="node-col" hidden>Knoten</th><th>Beginn</th><th>Dauer</th><th>Richtung</th><th>Von</th><th>Nach</th><th>Zustand</th><th>Codec</th><th>Verschlüsselt (SRTP)</th><th class="admin-only"></th></tr>
               </thead>
               <tbody id="calls"></tbody>
             </table>
@@ -164,7 +176,7 @@
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>Beginn</th><th>Richtung</th><th>Von</th><th>Nach</th><th>Dauer</th><th>Ergebnis</th><th>Codec</th></tr>
+                <tr><th class="node-col" hidden>Knoten</th><th>Beginn</th><th>Richtung</th><th>Von</th><th>Nach</th><th>Dauer</th><th>Ergebnis</th><th>Codec</th></tr>
               </thead>
               <tbody id="history"></tbody>
             </table>
@@ -204,8 +216,13 @@
             wenn FreeSWITCH neu startet («Übernehmen»). FQDN, Ports und Zertifikate werden in der <code>.env</code> verwaltet.
           </p>
           <p id="readonly-hint" class="hint" hidden>Nur lesen: Für Änderungen ist die Rolle SBC.Admin nötig.</p>
+          <p id="secondary-hint" class="hint" hidden>Dieser Knoten ist der Sekundärknoten. Seine Einstellungen werden vom Primärknoten übertragen und lassen sich nur dort ändern.</p>
+          <div class="toolbar">
+            <button type="button" id="settings-expand" class="btn secondary small-btn">Alle aufklappen</button>
+            <button type="button" id="settings-collapse" class="btn secondary small-btn">Alle zuklappen</button>
+          </div>
           <div id="settings-fields"></div>
-          <div class="form-actions admin-only">
+          <div id="settings-actions" class="form-actions admin-only">
             <button type="submit" class="btn primary">Speichern</button>
             <button type="button" id="apply-graceful" class="btn secondary">Übernehmen, sobald kein Gespräch läuft</button>
             <button type="button" id="apply-now" class="btn danger">Sofort übernehmen</button>

@@ -78,6 +78,14 @@ if [ -z "$(get_env ENTRA_TENANT_ID)" ]; then
   ask v "ENTRA_TENANT_ID" ""; set_env ENTRA_TENANT_ID "$v"
   ask v "ENTRA_CLIENT_ID" ""; set_env ENTRA_CLIENT_ID "$v"
 fi
+if [ -n "$(get_env CLUSTER_ROLE)" ] && [ -z "$(get_env CLUSTER_KEY)" ]; then
+  if [ "$(get_env CLUSTER_ROLE)" = "primary" ]; then
+    set_env CLUSTER_KEY "$(openssl rand -hex 32)"
+    echo "CLUSTER_KEY erzeugt – denselben Wert in der .env des Sekundärknotens eintragen (nicht per Chat oder E-Mail übertragen)."
+  else
+    fail "CLUSTER_KEY fehlt: Wert aus der .env des Primärknotens übernehmen."
+  fi
+fi
 if grep -Eq '^(ENTRA_CLIENT_SECRET|CLIENT_SECRET|GUI_CLIENT_SECRET|GUI_OIDC_SECRET)=.+' .env; then
   fail "In der .env ist ein Client-Secret gesetzt. Die Anmeldung erfolgt nur mit Zertifikat – Zeile entfernen."
 fi
@@ -116,6 +124,9 @@ if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active
     echo "  ufw allow from $n to any port $(get_env PROVIDER_SIP_PORT)"
   done
   echo "  ufw allow $(get_env RTP_START_PORT):$(get_env RTP_END_PORT)/udp"
+  if [ -n "$(get_env CLUSTER_BIND)" ]; then
+    echo "  ufw allow from $(get_env CLUSTER_PEER_IP) to any port $(get_env CLUSTER_BIND | sed 's/.*://') proto tcp"
+  fi
   case "$(get_env GUI_BIND)" in
     172.*) echo "  ufw allow from 172.16.0.0/12 to ${GUI_BIND_IP:-$(get_env GUI_BIND | cut -d: -f1)} port $(get_env GUI_BIND | cut -d: -f2) proto tcp" ;;
   esac

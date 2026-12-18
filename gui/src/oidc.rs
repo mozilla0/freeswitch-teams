@@ -457,7 +457,7 @@ impl Entra {
             .ok_or("Token ohne Benutzernamen")?;
         if !access.amr.iter().any(|m| MFA_METHODS.contains(&m.as_str())) {
             return Err(format!(
-                "Anmeldung ohne MFA ist nicht erlaubt (Methoden: {}). Bitte mit MFA anmelden.",
+                "Anmeldung ohne MFA ist nicht erlaubt (Methoden: {}). Entra ID hat keine MFA verlangt – eine Conditional-Access-Richtlinie «MFA erforderlich» für diese App einrichten (siehe README).",
                 if access.amr.is_empty() {
                     "keine Angabe".to_string()
                 } else {

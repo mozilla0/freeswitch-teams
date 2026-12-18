@@ -23,6 +23,74 @@ pub struct Config {
     pub cdr_dir: PathBuf,
     /// Aufbewahrung des Anrufverlaufs in Tagen (0 = aus, höchstens 30)
     pub cdr_retention_days: u32,
+    /// Hochverfügbarkeit (leer = einzelner SBC)
+    pub cluster: Option<ClusterConfig>,
+}
+
+#[derive(Clone)]
+pub struct ClusterConfig {
+    pub role: crate::cluster::NodeRole,
+    pub name: String,
+    pub peer_url: Option<String>,
+    /// Adresse der Knoten-Schnittstelle (nur der Sekundärknoten braucht sie zwingend)
+    pub bind: Option<SocketAddr>,
+    pub key: String,
+    pub no_sync: Vec<String>,
+}
+
+fn cluster_from_env() -> Result<Option<ClusterConfig>, String> {
+    use crate::cluster::NodeRole;
+    let role = match var("CLUSTER_ROLE").as_deref() {
+        None => return Ok(None),
+        Some("primary") => NodeRole::Primary,
+        Some("secondary") => NodeRole::Secondary,
+        Some(other) => {
+            return Err(format!(
+                "CLUSTER_ROLE «{other}» ist ungültig (primary, secondary oder leer)"
+            ))
+        }
+    };
+    let key = var("CLUSTER_KEY")
+        .ok_or("CLUSTER_KEY ist nicht gesetzt (gleicher Wert auf beiden Knoten)")?;
+    if key.len() < 32 {
+        return Err(
+            "CLUSTER_KEY muss mindestens 32 Zeichen lang sein (openssl rand -hex 32)".into(),
+        );
+    }
+    let peer_url = var("CLUSTER_PEER_URL");
+    if role == NodeRole::Primary && peer_url.is_none() {
+        return Err("CLUSTER_PEER_URL ist nicht gesetzt (Adresse der Knoten-Schnittstelle des Sekundärknotens)".into());
+    }
+    let bind = match var("CLUSTER_BIND") {
+        Some(b) => Some(
+            b.parse()
+                .map_err(|e| format!("CLUSTER_BIND ist ungültig: {e}"))?,
+        ),
+        None if role == NodeRole::Secondary => {
+            return Err("CLUSTER_BIND ist nicht gesetzt (z. B. 10.10.0.2:8089)".into())
+        }
+        None => None,
+    };
+    let no_sync = var("CLUSTER_NO_SYNC")
+        .unwrap_or_else(|| "PROVIDER_USERNAME,PROVIDER_PASSWORD".into())
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    Ok(Some(ClusterConfig {
+        role,
+        name: var("CLUSTER_NAME").unwrap_or_else(|| {
+            match role {
+                NodeRole::Primary => "sbc1",
+                NodeRole::Secondary => "sbc2",
+            }
+            .into()
+        }),
+        peer_url,
+        bind,
+        key,
+        no_sync,
+    }))
 }
 
 fn var(key: &str) -> Option<String> {
@@ -109,6 +177,7 @@ impl Config {
                 .unwrap_or_else(|| "/var/lib/freeswitch-teams/cdr".into())
                 .into(),
             cdr_retention_days,
+            cluster: cluster_from_env()?,
         })
     }
 }

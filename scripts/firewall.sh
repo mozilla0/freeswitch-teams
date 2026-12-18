@@ -4,6 +4,7 @@
 #   - PROVIDER_SIP_PORT/PROVIDER_TLS_PORT nur aus PROVIDER_ALLOWED_CIDRS (falls gesetzt)
 #   - RTP-Bereich offen (FreeSWITCH nimmt RTP nur für aktive Gespräche an)
 #   - Event Socket 8021 nur lokal
+#   - Knoten-Schnittstelle (CLUSTER_BIND) nur vom anderen SBC (CLUSTER_PEER_IP)
 # Andere Regeln auf dem Host bleiben unberührt (eigene Tabelle «freeswitch_teams»).
 #
 # Aufruf:  sudo scripts/firewall.sh            # anwenden
@@ -23,6 +24,8 @@ PROVIDER_TLS_PORT="$(get PROVIDER_TLS_PORT)";       PROVIDER_TLS_PORT="${PROVIDE
 RTP_START_PORT="$(get RTP_START_PORT)"; RTP_START_PORT="${RTP_START_PORT:-40000}"
 RTP_END_PORT="$(get RTP_END_PORT)";     RTP_END_PORT="${RTP_END_PORT:-40999}"
 PROVIDER_ALLOWED_CIDRS="$(get PROVIDER_ALLOWED_CIDRS)"
+CLUSTER_BIND="$(get CLUSTER_BIND)"
+CLUSTER_PEER_IP="$(get CLUSTER_PEER_IP)"
 
 TABLE=freeswitch_teams
 
@@ -40,6 +43,19 @@ if [ -n "$PROVIDER_ALLOWED_CIDRS" ]; then
 else
   PROVIDER_SET=""
   PROVIDER_RULES="    # PROVIDER_ALLOWED_CIDRS ist leer: Provider-Ports bleiben offen"
+fi
+
+CLUSTER_RULES=""
+if [ -n "$CLUSTER_BIND" ]; then
+  CLUSTER_PORT="${CLUSTER_BIND##*:}"
+  if [ -n "$CLUSTER_PEER_IP" ]; then
+    CLUSTER_RULES="    # Knoten-Schnittstelle nur vom anderen SBC
+    tcp dport $CLUSTER_PORT ip saddr != $CLUSTER_PEER_IP drop
+    meta nfproto ipv6 tcp dport $CLUSTER_PORT drop"
+  else
+    echo "WARNUNG: CLUSTER_PEER_IP ist leer – Port $CLUSTER_PORT wird für alle gesperrt." >&2
+    CLUSTER_RULES="    tcp dport $CLUSTER_PORT drop"
+  fi
 fi
 
 RULESET="table inet $TABLE {
@@ -70,6 +86,8 @@ $PROVIDER_RULES
 
     # Event Socket nie von aussen
     tcp dport 8021 drop
+
+$CLUSTER_RULES
 
     # RTP
     udp dport $RTP_START_PORT-$RTP_END_PORT accept

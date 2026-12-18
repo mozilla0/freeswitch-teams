@@ -2,6 +2,19 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.7.0] – 2026-12-18
+
+### Neu
+
+- Hochverfügbarkeit mit zwei SBCs: Der Primärknoten zeigt den Status beider Knoten, überträgt Einstellungen auf den Sekundärknoten (ohne Zugangsdaten, `CLUSTER_NO_SYNC`), erkennt Abweichungen («Jetzt abgleichen») und startet beim sofortigen Übernehmen zuerst den Sekundärknoten, dann sich selbst neu. Gespräche und Verlauf beider Knoten in einer Liste
+- Knoten-Schnittstelle mit AES-256-GCM, Zeitstempel und Schutz gegen Wiederholung; `scripts/firewall.sh` lässt sie nur vom anderen Knoten zu
+- `scripts/teams-setup.ps1` nimmt mehrere SBCs (`-SbcFqdn sbc1…,sbc2…`) und trägt alle in die Voice Route ein
+- Einstellungen in einklappbaren Gruppen mit «Alle aufklappen» / «Alle zuklappen»
+
+### Geändert
+
+- Meldung bei Anmeldung ohne MFA nennt die Lösung (Conditional-Access-Richtlinie für die App)
+
 ## [0.6.0] – 2026-12-18
 
 ### Sicherheit

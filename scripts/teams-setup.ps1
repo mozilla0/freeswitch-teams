@@ -18,11 +18,16 @@
 
 .EXAMPLE
     ./teams-setup.ps1 -SbcFqdn sbc.example.ch -CreateDialPlan -UserUpn anna@example.ch -PhoneNumber +41441234567
+
+.EXAMPLE
+    # Hochverfügbarkeit: zwei SBCs, Teams verteilt und weicht bei Ausfall aus
+    ./teams-setup.ps1 -SbcFqdn sbc1.example.ch,sbc2.example.ch
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
+    # Ein oder mehrere SBCs (bei Hochverfügbarkeit beide)
     [Parameter(Mandatory)]
-    [string]$SbcFqdn,
+    [string[]]$SbcFqdn,
 
     [int]$SipSignalingPort = 5061,
 
@@ -72,16 +77,18 @@ $gwParams = @{
     MaxConcurrentSessions = $MaxConcurrentSessions
 }
 
-$gw = Get-CsOnlinePSTNGateway -Identity $SbcFqdn -ErrorAction SilentlyContinue
-if ($gw) {
-    if ($PSCmdlet.ShouldProcess($SbcFqdn, 'PSTN-Gateway aktualisieren')) {
-        Set-CsOnlinePSTNGateway -Identity $SbcFqdn @gwParams
-        Write-Host "PSTN-Gateway $SbcFqdn aktualisiert." -ForegroundColor Green
-    }
-} else {
-    if ($PSCmdlet.ShouldProcess($SbcFqdn, 'PSTN-Gateway anlegen')) {
-        New-CsOnlinePSTNGateway -Fqdn $SbcFqdn @gwParams | Out-Null
-        Write-Host "PSTN-Gateway $SbcFqdn angelegt." -ForegroundColor Green
+foreach ($fqdn in $SbcFqdn) {
+    $gw = Get-CsOnlinePSTNGateway -Identity $fqdn -ErrorAction SilentlyContinue
+    if ($gw) {
+        if ($PSCmdlet.ShouldProcess($fqdn, 'PSTN-Gateway aktualisieren')) {
+            Set-CsOnlinePSTNGateway -Identity $fqdn @gwParams
+            Write-Host "PSTN-Gateway $fqdn aktualisiert." -ForegroundColor Green
+        }
+    } else {
+        if ($PSCmdlet.ShouldProcess($fqdn, 'PSTN-Gateway anlegen')) {
+            New-CsOnlinePSTNGateway -Fqdn $fqdn @gwParams | Out-Null
+            Write-Host "PSTN-Gateway $fqdn angelegt." -ForegroundColor Green
+        }
     }
 }
 
@@ -167,4 +174,4 @@ if ($UserUpn) {
 Write-Host ""
 Write-Host "Fertig. Status des SBC prüfen (kann bis 15 Minuten dauern):" -ForegroundColor Cyan
 Write-Host "  Teams Admin Center > Sprache > Direct Routing"
-Write-Host "  oder: Get-CsOnlinePSTNGateway -Identity $SbcFqdn"
+foreach ($fqdn in $SbcFqdn) { Write-Host "  oder: Get-CsOnlinePSTNGateway -Identity $fqdn" }

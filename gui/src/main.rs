@@ -7,6 +7,7 @@
 mod api;
 mod auth;
 mod cdr;
+mod cluster;
 mod config;
 mod esl;
 mod logs;
@@ -135,10 +136,29 @@ async fn main() {
     cdr.spawn(cfg.clone());
 
     let bind = cfg.bind;
+    let cluster_cfg = cfg.cluster.clone();
+    let cluster = cluster_cfg.as_ref().map(|c| {
+        tracing::info!(
+            "Hochverfügbarkeit: dieser Knoten ist {} ({})",
+            c.name,
+            match c.role {
+                cluster::NodeRole::Primary => "Primärknoten",
+                cluster::NodeRole::Secondary => "Sekundärknoten",
+            }
+        );
+        Arc::new(cluster::Cluster::new(
+            c.role,
+            c.name.clone(),
+            c.peer_url.clone(),
+            &c.key,
+            c.no_sync.clone(),
+        ))
+    });
     let state = Arc::new(api::AppState {
         cfg,
         logs,
         cdr,
+        cluster,
         entra,
         shutdown_requested: Mutex::new(None),
         revoked: Mutex::new(std::collections::HashMap::new()),
@@ -161,6 +181,7 @@ async fn main() {
                 .delete(api::reset_settings),
         )
         .route("/apply", post(api::apply))
+        .route("/cluster/sync", post(api::sync_now))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             api::require_auth,
@@ -191,7 +212,29 @@ async fn main() {
         .route("/auth/logout", post(api::auth_logout))
         .nest("/api", api_routes)
         .layer(middleware::from_fn(api::security_headers))
-        .with_state(state);
+        .with_state(state.clone());
+
+    // Knoten-Schnittstelle auf eigener Adresse (nur für den anderen SBC freigeben)
+    if let Some(cbind) = cluster_cfg.as_ref().and_then(|c| c.bind) {
+        let capp = Router::new()
+            .route("/cluster/{op}", post(api::cluster_endpoint))
+            .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
+            .with_state(state.clone());
+        match tokio::net::TcpListener::bind(cbind).await {
+            Ok(l) => {
+                tracing::info!("Knoten-Schnittstelle läuft auf {cbind}");
+                tokio::spawn(async move {
+                    if let Err(e) = axum::serve(l, capp).await {
+                        tracing::error!("Knoten-Schnittstelle: {e}");
+                    }
+                });
+            }
+            Err(e) => {
+                eprintln!("FEHLER: Kann nicht auf {cbind} lauschen (CLUSTER_BIND): {e}");
+                std::process::exit(1);
+            }
+        }
+    }
 
     let listener = match tokio::net::TcpListener::bind(bind).await {
         Ok(l) => l,

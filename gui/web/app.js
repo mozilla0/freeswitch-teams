@@ -26,6 +26,7 @@ class ApiError extends Error {
 }
 
 let me = null;
+let clusterRole = null; // null = einzelner SBC, sonst "primary" oder "secondary"
 
 async function api(method, path, body, { poll = false, base = "/api" } = {}) {
   const opts = { method, credentials: "same-origin", headers: { "X-Requested-With": "sbc-gui" } };
@@ -207,6 +208,44 @@ async function cancelShutdown() {
   refreshStatus();
 }
 
+async function syncNow() {
+  try {
+    const r = await api("POST", "/cluster/sync");
+    if (r.sync && !r.sync.ok) alert(`Abgleich fehlgeschlagen: ${r.sync.error}`);
+  } catch (err) {
+    if (!err.reauth) alert(err.message);
+  }
+  refreshStatus();
+}
+
+const ROLE_LABEL = { primary: "Primär", secondary: "Sekundär" };
+
+function renderCluster(c) {
+  const card = $("#cluster-card");
+  clusterRole = c ? c.role : null;
+  $$(".node-col").forEach((n) => { n.hidden = !c || c.role !== "primary"; });
+  card.hidden = !c;
+  if (!c) return;
+  const localHash = c.nodes[0] && c.nodes[0].settings_hash;
+  $("#cluster-nodes").replaceChildren(...c.nodes.map((n, i) => el("tr", {},
+    el("td", { text: n.name + (i === 0 ? " (dieser)" : "") }),
+    el("td", { text: ROLE_LABEL[n.role] || n.role }),
+    el("td", {}, n.reachable ? pill("erreichbar", "ok") : pill("nicht erreichbar", "bad")),
+    el("td", { text: n.reachable ? `${n.version}` : "–" }),
+    el("td", { text: n.reachable ? duration(n.uptime_sec) : "–" }),
+    el("td", { text: n.reachable && n.sessions ? numCH(Math.ceil(n.sessions.active / 2)) : "–" }),
+    el("td", {}, n.reachable ? pill(`${n.gateways_up - (n.provider_registered ? 1 : 0)} von ${n.gateways_total - 1} erreichbar`,
+      n.gateways_up >= n.gateways_total ? "ok" : "warn") : "–"),
+    el("td", {}, n.reachable ? pill(n.provider_registered ? "registriert" : "nicht registriert", n.provider_registered ? "ok" : "bad") : "–"),
+    el("td", {}, !n.reachable ? "–" : i === 0 ? pill("Referenz", "neutral")
+      : pill(n.settings_hash === localHash ? "gleich" : "abweichend", n.settings_hash === localHash ? "ok" : "bad")),
+  )));
+  if (c.role !== "primary") {
+    $("#cluster-nodes").append(el("tr", {}, el("td", { colspan: 9, class: "muted",
+      text: "Dieser Knoten wird vom Primärknoten verwaltet. Status beider Knoten und Einstellungen siehe dort." })));
+  }
+}
+
 async function refreshStatus() {
   let st;
   try {
@@ -224,6 +263,9 @@ async function refreshStatus() {
       isAdmin() ? { label: "Neustart abbrechen", run: cancelShutdown } : null);
   } else if (st.settings_pending) {
     setBanner("Geänderte Einstellungen sind gespeichert, aber noch nicht übernommen (Einstellungen › Übernehmen).");
+  } else if (st.cluster && st.cluster.settings_differ) {
+    setBanner("Die Einstellungen auf dem Sekundärknoten weichen ab (z. B. weil er beim Speichern nicht erreichbar war).", true,
+      isAdmin() ? { label: "Jetzt abgleichen", run: syncNow } : null);
   } else if (st.fraud_alert) {
     setBanner(`Missbrauchsverdacht: ${numCH(st.fraud_alert.count)} Anrufe ins Ausland in der letzten Stunde (Warngrenze ${numCH(st.fraud_alert.limit)}). Verlauf prüfen und betroffene Konten sperren.`, true,
       isAdmin() ? { label: "Verlauf öffnen", run: () => switchTab("history") } : null);
@@ -236,6 +278,7 @@ async function refreshStatus() {
   }
 
   if (st.sbc_fqdn) $("#fqdn").textContent = st.sbc_fqdn;
+  renderCluster(st.cluster);
   $("#ov-version").textContent = st.version || "–";
   $("#ov-uptime").textContent = duration(st.uptime_sec);
   // FreeSWITCH zählt Sitzungen: Ein Gespräch über den SBC belegt zwei (Provider- und Teams-Seite).
@@ -325,7 +368,9 @@ async function refreshCalls() {
   badge.textContent = String(calls.length);
   $("#calls-empty").hidden = calls.length > 0;
   const now = Date.now() / 1000;
+  const showNode = clusterRole === "primary";
   $("#calls").replaceChildren(...calls.map((c) => el("tr", {},
+    showNode ? el("td", { text: c.node || "–" }) : null,
     el("td", { text: c.created_epoch ? timeCH(new Date(c.created_epoch * 1000)) : "–" }),
     el("td", { text: c.created_epoch ? clock(now - c.created_epoch) : "–" }),
     el("td", { text: callDirection(c) }),
@@ -339,7 +384,8 @@ async function refreshCalls() {
       onclick: async (e) => {
         if (!confirm(`Gespräch ${c.cid_num || ""} → ${c.dest || ""} beenden?`)) return;
         e.target.disabled = true;
-        try { await api("POST", `/calls/${c.uuid}/hangup`); } catch (err) { if (!err.reauth) alert(err.message); }
+        const q = c.node ? `?node=${encodeURIComponent(c.node)}` : "";
+        try { await api("POST", `/calls/${c.uuid}/hangup${q}`); } catch (err) { if (!err.reauth) alert(err.message); }
         refreshCalls();
       },
     })) : null,
@@ -397,6 +443,7 @@ async function loadHistory() {
   $("#history-note").textContent = data.enabled
     ? `Gespeichert werden nur Metadaten (Zeit, Nummern, Dauer, Ergebnis), keine Inhalte. Einträge werden nach ${data.retention_days} Tagen gelöscht.`
     : "Der Anrufverlauf ist ausgeschaltet (CDR_RETENTION_DAYS=0).";
+  if (data.peer_error) $("#history-note").textContent += ` Sekundärknoten nicht erreichbar: ${data.peer_error}`;
   renderHistory();
 }
 
@@ -408,6 +455,7 @@ function renderHistory() {
   $("#history").replaceChildren(...rows.map((c) => {
     const start = new Date(c.start * 1000);
     return el("tr", {},
+      clusterRole === "primary" ? el("td", { text: c.node || "–" }) : null,
       el("td", { text: `${dateCH(start)} ${timeCH(start)}` }),
       el("td", { text: DIRECTIONS[c.direction] || "–" }),
       el("td", { text: c.from || "–" }),
@@ -500,15 +548,30 @@ async function loadSettings() {
     if (!groups.has(f.group)) groups.set(f.group, []);
     groups.get(f.group).push(f);
   }
-  $("#settings-fields").replaceChildren(...[...groups].map(([name, fields]) => el("fieldset", { class: "group" },
-    el("legend", { text: name }),
-    ...fields.map(renderField),
+  // Einklappbare Gruppen; geöffnete Gruppen bleiben beim Neuladen offen
+  const open = new Set($$("#settings-fields details[open]").map((d) => d.dataset.group));
+  const firstLoad = !$("#settings-fields details");
+  const secondary = clusterRole === "secondary";
+  $("#secondary-hint").hidden = !secondary;
+  $("#settings-actions").hidden = !isAdmin() || secondary;
+  $("#settings-fields").replaceChildren(...[...groups].map(([name, fields], i) => el("details",
+    { class: "group", "data-group": name, open: firstLoad ? i === 0 : open.has(name) },
+    el("summary", {}, el("span", { text: name }), el("span", { class: "count", text: `${fields.length} Einstellungen` })),
+    ...fields.map((f) => renderField(f, secondary)),
   )));
 }
 
-function renderField(f) {
+$("#settings-expand").addEventListener("click", () => $$("#settings-fields details").forEach((d) => { d.open = true; }));
+$("#settings-collapse").addEventListener("click", () => $$("#settings-fields details").forEach((d) => { d.open = false; }));
+
+function syncText(sync) {
+  if (!sync) return "";
+  return sync.ok ? " Auf den Sekundärknoten übertragen." : ` Sekundärknoten nicht erreicht (${sync.error}) – später «Jetzt abgleichen» in der Übersicht.`;
+}
+
+function renderField(f, locked = false) {
   const id = `set-${f.key}`;
-  const ro = !isAdmin();
+  const ro = !isAdmin() || locked;
   let input;
   if (f.kind === "select") {
     input = el("select", { id, name: f.key, disabled: ro },
@@ -546,8 +609,8 @@ $("#settings-form").addEventListener("submit", async (e) => {
   const values = {};
   for (const input of $$("#settings-fields [name]")) values[input.name] = input.value;
   try {
-    await api("PUT", "/settings", { values });
-    settingsResult("Gespeichert. Wirksam nach «Übernehmen».", true);
+    const r = await api("PUT", "/settings", { values });
+    settingsResult("Gespeichert. Wirksam nach «Übernehmen»." + syncText(r.sync), !r.sync || r.sync.ok);
     loadSettings();
     refreshStatus();
   } catch (err) {
@@ -556,15 +619,22 @@ $("#settings-form").addEventListener("submit", async (e) => {
 });
 
 async function applySettings(mode) {
+  const both = clusterRole === "primary";
   const text = mode === "now"
-    ? "FreeSWITCH jetzt neu starten? Alle laufenden Gespräche werden getrennt."
-    : "FreeSWITCH neu starten, sobald gerade kein Gespräch läuft? Bis dahin werden Anrufe normal vermittelt.";
+    ? (both
+      ? "Beide Knoten jetzt nacheinander neu starten? Zuerst der Sekundärknoten, danach dieser. Gespräche auf dem jeweiligen Knoten werden getrennt."
+      : "FreeSWITCH jetzt neu starten? Alle laufenden Gespräche werden getrennt.")
+    : (both
+      ? "Beide Knoten neu starten, sobald dort gerade kein Gespräch läuft? Bis dahin werden Anrufe normal vermittelt."
+      : "FreeSWITCH neu starten, sobald gerade kein Gespräch läuft? Bis dahin werden Anrufe normal vermittelt.");
   if (!confirm(text)) return;
   try {
-    await api("POST", "/apply", { mode });
-    settingsResult(mode === "now"
-      ? "FreeSWITCH startet neu …"
-      : "Neustart vorgemerkt. Mit «Neustart abbrechen» lässt er sich zurücknehmen.", true);
+    const r = await api("POST", "/apply", { mode });
+    let msg = mode === "now"
+      ? (r.staggered ? "Neustart läuft: zuerst der Sekundärknoten, danach dieser (bis 3 Minuten) …" : "FreeSWITCH startet neu …")
+      : "Neustart vorgemerkt. Mit «Neustart abbrechen» lässt er sich zurücknehmen.";
+    if (r.peer && !r.peer.ok) msg += ` Sekundärknoten nicht erreicht: ${r.peer.error}`;
+    settingsResult(msg, !(r.peer && !r.peer.ok));
     if (mode === "graceful") offerCancel();
     setTimeout(refreshStatus, 3000);
   } catch (err) {

@@ -295,6 +295,54 @@ ufw allow 40000:40999/udp
 
 Hat der Anbieter eine eigene Cloud-Firewall (z. B. im Kundenportal der VPS), müssen dort dieselben Ports offen sein. Port 5060 bleibt geschlossen, so laufen die meisten SIP-Scanner ins Leere. Auf Routern davor SIP-ALG ausschalten.
 
+## Hochverfügbarkeit mit zwei SBCs
+
+Zwei SBCs an verschiedenen Standorten (z. B. zwei VPS bei verschiedenen Anbietern) halten die Telefonie auch beim Ausfall eines Servers am Laufen. Teams verteilt die Anrufe selbst auf beide und weicht aus, wenn einer nicht antwortet.
+
+```
+                 ┌──────────── Microsoft Teams ────────────┐
+                 │   Voice Route: sbc1 + sbc2 (Ausweichen)  │
+                 └───────┬──────────────────────────┬───────┘
+                   TLS   │                          │   TLS
+                 ┌───────┴──────┐  Knoten-API  ┌────┴─────────┐
+                 │ sbc1 (Primär)│◄────────────►│ sbc2 (Sekund.)│
+                 │ Weboberfläche│  AES-256-GCM │              │
+                 └───────┬──────┘              └────┬─────────┘
+                         └──── SIP-Provider ────────┘
+```
+
+**Was der Primärknoten übernimmt**
+
+- Übersicht «Knoten»: Erreichbarkeit, Version, Gespräche, Teams-Gateways und Provider-Registrierung beider SBCs
+- Einstellungen werden beim Speichern auf den Sekundärknoten übertragen. Weichen sie ab (z. B. weil er nicht erreichbar war), zeigt die Übersicht einen Hinweis mit «Jetzt abgleichen». Auf dem Sekundärknoten sind die Einstellungen schreibgeschützt
+- «Übernehmen»: bei «sobald kein Gespräch läuft» warten beide; bei «sofort» startet zuerst der Sekundärknoten neu, danach – sobald er wieder bereit ist – der Primärknoten. So nimmt immer ein Knoten Anrufe an
+- Gespräche und Verlauf beider Knoten in einer Liste (Spalte «Knoten»), Gespräche lassen sich auf beiden beenden
+
+Fällt der Primärknoten aus, vermittelt der Sekundärknoten weiter; seine eigene Weboberfläche zeigt dann seinen Status (Einstellungen erst wieder über den Primärknoten).
+
+**Knoten-Schnittstelle**
+
+- Eigener Port (`CLUSTER_BIND`, z. B. `8089`), nur vom anderen Knoten erreichbar: `scripts/firewall.sh` sperrt alles ausser `CLUSTER_PEER_IP`; die Cloud-Firewall des Hosters entsprechend einstellen
+- Jede Nachricht ist mit AES-256-GCM verschlüsselt und authentisiert (Schlüssel aus `CLUSTER_KEY`), mit Zeitstempel (±60 s) und Einmalwert gegen Wiederholung. Das Provider-Passwort ist damit auch ohne VPN geschützt; ein privates Netz (z. B. WireGuard) ist trotzdem empfohlen
+- Die Uhren beider Server müssen per NTP synchron laufen
+
+**Einrichten**
+
+1. Zweiter Server mit eigenem FQDN (z. B. `sbc2.example.ch`), eigenem SIP/TLS-Zertifikat und eigener Installation (`deploy/install.sh`)
+2. Primärknoten (`.env`): `CLUSTER_ROLE=primary`, `CLUSTER_NAME=sbc1`, `CLUSTER_PEER_URL=http://<IP sbc2>:8089`, `CLUSTER_PEER_IP=<IP sbc2>`. `install.sh` erzeugt `CLUSTER_KEY`
+3. Sekundärknoten (`.env`): `CLUSTER_ROLE=secondary`, `CLUSTER_NAME=sbc2`, `CLUSTER_BIND=<IP sbc2>:8089`, `CLUSTER_PEER_IP=<IP sbc1>`, `CLUSTER_KEY` vom Primärknoten (direkt auf dem Server eintragen, nicht per Chat oder E-Mail)
+4. Auf beiden: `sudo scripts/firewall.sh` und `docker compose up -d`
+5. Entra ID: den Sekundärknoten mit eigener Adresse in derselben App-Registrierung eintragen (zusätzliche Umleitungs-URIs, sein Zertifikat `secrets/cert.pem` zusätzlich hochladen)
+6. Teams: beide SBCs in die Voice Route aufnehmen:
+
+```powershell
+./scripts/teams-setup.ps1 -SbcFqdn sbc1.example.ch,sbc2.example.ch
+```
+
+**Provider:** Jeder Knoten registriert sich selbst. Entweder erlaubt der Provider mehrere Registrierungen auf demselben Konto, oder der zweite Knoten erhält ein eigenes SIP-Konto mit denselben Nummern als Ausweichziel. Zugangsdaten werden deshalb standardmässig nicht übertragen (`CLUSTER_NO_SYNC`) und auf dem Sekundärknoten in dessen `.env` gesetzt.
+
+Begrenzungen (gleichzeitige Gespräche) und Anrufverlauf gelten pro Knoten.
+
 ## Schutz vor Missbrauch
 
 Der teuerste Fall ist ein gekapertes Teams-Konto, das ins Ausland telefoniert. Der SBC begrenzt den Schaden in mehreren Stufen (Werte in der Weboberfläche unter *Einstellungen › Schutz vor Missbrauch*):
@@ -431,7 +479,7 @@ Gesprächsfluss im Überblick:
 | Kein Ton | RTP-Ports in der Firewall, `PUBLIC_IP` falsch, NAT ohne 1:1-Weiterleitung |
 | Absender wird vom Provider abgelehnt | `PROVIDER_NUMBER_FORMAT` oder `PROVIDER_CALLER_ID_IN_FROM` anpassen; die Nummer muss zum Trunk gehören |
 | Weiterleitung schlägt fehl | Log nach «Weiterleitung» durchsuchen; Ziel und x-m/x-t-Parameter mit SIP-Trace prüfen |
-| Weboberfläche: «Anmeldung ohne MFA ist nicht erlaubt» | Konto ohne MFA angemeldet; MFA registrieren oder Conditional Access mit MFA für die App einrichten |
+| Weboberfläche: «Anmeldung ohne MFA ist nicht erlaubt (Methoden: pwd)» | Entra ID hat für diese Anmeldung keine MFA verlangt (z. B. Security Defaults mit gemerkter Sitzung). Conditional-Access-Richtlinie einrichten: Zielressource = die App des SBC, Gewähren = «Multi-Faktor-Authentifizierung erforderlich» bzw. eine Authentifizierungsstärke. Danach neu anmelden |
 | Weboberfläche: «hat keine Rolle» | Benutzer/Gruppe in Entra ID der App-Rolle `SBC.Admin` oder `SBC.Reader` zuweisen |
 | Weboberfläche: AADSTS700027 / invalid_client | Zertifikat nicht (oder ein anderes) in der App-Registrierung hochgeladen; Fingerabdruck mit `deploy/ops.sh status` vergleichen |
 | Weboberfläche: AADSTS50011 (Redirect URI) | `GUI_PUBLIC_URL` stimmt nicht mit der Umleitungs-URI in der App-Registrierung überein |
