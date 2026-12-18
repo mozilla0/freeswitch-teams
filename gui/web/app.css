@@ -207,3 +207,13 @@ tr:last-child td { border-bottom: none; }
   .field label { padding-top: 0; }
 }
 .media-cell { white-space: nowrap; }
+.announce { grid-column: 2; display: flex; flex-direction: column; gap: .5rem; margin-top: .25rem; }
+.announce-audio { width: 100%; max-width: 420px; height: 36px; }
+.announce-upload { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.announce-upload input[type="file"] { color: var(--soft); max-width: 100%; }
+.announce .ok { color: var(--good); }
+.announce .bad { color: var(--bad); }
+@media (max-width: 860px) { .announce { grid-column: 1; } }
+.announce-upload input[type="file"] { background: transparent; border: 0; padding: 0; min-height: 0; width: auto; flex: 1 1 240px; font-size: .85rem; }
+.announce-upload input[type="file"]::file-selector-button { font: inherit; font-weight: 600; color: var(--text); background: transparent; border: 1px solid var(--line2); border-radius: 999px; padding: .45rem 1rem; margin-right: .7rem; cursor: pointer; }
+.announce-upload input[type="file"]::file-selector-button:hover { border-color: var(--gold); }

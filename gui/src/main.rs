@@ -15,6 +15,7 @@ mod media;
 mod oidc;
 mod recorder;
 mod settings;
+mod sound;
 mod version;
 
 use std::sync::Arc;
@@ -180,6 +181,14 @@ async fn main() {
         .route("/status", get(api::status))
         .route("/calls", get(api::calls))
         .route("/calls/{uuid}/hangup", post(api::hangup))
+        .route(
+            "/sounds/{kind}",
+            get(api::sound_info)
+                .post(api::sound_upload)
+                .delete(api::sound_delete)
+                .layer(axum::extract::DefaultBodyLimit::max(sound::MAX_UPLOAD)),
+        )
+        .route("/sounds/{kind}/{variant}", get(api::sound_audio))
         .route("/actions/{name}", post(api::action))
         .route("/history", get(api::history))
         .route("/logs", get(api::logs))
@@ -228,7 +237,7 @@ async fn main() {
     if let Some(cbind) = cluster_cfg.as_ref().and_then(|c| c.bind) {
         let capp = Router::new()
             .route("/cluster/{op}", post(api::cluster_endpoint))
-            .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
+            .layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024))
             .with_state(state.clone());
         match tokio::net::TcpListener::bind(cbind).await {
             Ok(l) => {

@@ -11,6 +11,7 @@ COPY CHANGELOG.md /src/CHANGELOG.md
 COPY gui/src ./src
 COPY gui/web ./web
 COPY gui/tests ./tests
+COPY conf/sounds /src/conf/sounds
 RUN touch src/main.rs && GIT_COMMIT="$GIT_COMMIT" BUILD_DATE="$BUILD_DATE" cargo build --release \
  && mkdir -p /out/var/lib/freeswitch-teams
 

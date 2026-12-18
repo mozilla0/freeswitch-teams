@@ -114,11 +114,13 @@ Selbst bauen statt Images von ghcr.io: `docker compose build` (FreeSWITCH wird a
 | `DEFAULT_COUNTRY_CODE` | `41` | Für die Umwandlung von `0…` nach `+41…` |
 | `BLOCK_PREMIUM` | `true` | 0900/0901/0906 sperren |
 | `ALLOWED_COUNTRY_CODES` | `41,423,49,43,33,39` | Erlaubte Länder für Anrufe aus Teams (leer = alle) |
-| `BLOCKED_PREFIXES` | `870,881,882,883,979,808` | Immer gesperrte internationale Vorwahlen |
+| `BLOCKED_PREFIXES` | `870,881,882,883,979,808` | Immer gesperrte Nummernbereiche, international (`881`, `+4190`) oder national (`0848`) |
 | `MAX_CALLS_PER_USER` / `MAX_OUTBOUND_CALLS` | `2` / `10` | Gleichzeitige Gespräche nach aussen pro Absender / gesamt (0 = unbegrenzt) |
 | `MAX_CALL_MINUTES` | `240` | Höchstdauer eines Gesprächs nach aussen (0 = unbegrenzt) |
 | `FRAUD_ALERT_PER_HOUR` | `20` | Warnung ab so vielen Auslandsanrufen pro Stunde (0 = aus) |
 | `HOLD_MUSIC` | `true` | Wartemusik für den Teams-Benutzer, wenn die Gegenseite das Gespräch hält |
+| `HOLD_MUSIC_TRACK` | `arpeggio` | Musikstück: `arpeggio`, `klavier` oder `eigene` |
+| `RECORDING_ANNOUNCEMENT_VOICE` | `maennlich` | Stimme der Ansage: `maennlich`, `weiblich` oder `eigene` |
 | `TLS_VERIFY_POLICY` | `out` | Zertifikat von Microsoft prüfen (`none` nur zur Fehlersuche) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `notice`, `warning`, `err` |
 | `TLS_HOST_DIR` | `/etc/letsencrypt` | Verzeichnis, das in den Container gemountet wird |
@@ -321,7 +323,12 @@ Hat der Anbieter eine eigene Cloud-Firewall (z. B. im Kundenportal der VPS), mü
 
 ## Wartemusik
 
-Drückt die Gegenseite «Halten» (z. B. am Handy), hört der Teams-Benutzer Musik statt Stille (`HOLD_MUSIC=true`, in der Weboberfläche unter *Ansagen und Musik*). Mitgeliefert ist `conf/sounds/wartemusik.wav`, eine eigens erzeugte, lizenzfreie Melodie. Eine eigene Datei als `sounds/wartemusik.wav` ablegen (siehe `sounds/README.md`); bei fremder Musik die Rechte für Wartemusik beachten. Hält der Teams-Benutzer selbst, spielt Teams seine eigene Wartemusik ab.
+Drückt die Gegenseite «Halten» (z. B. am Handy), hört der Teams-Benutzer Musik statt Stille (`HOLD_MUSIC=true`, in der Weboberfläche unter *Ansagen und Musik*). Unter «Musikstück» (`HOLD_MUSIC_TRACK`) stehen zur Wahl:
+
+- **Melodie 1 (Arpeggio)** und **Melodie 2 (E-Piano)**: eigens für dieses Projekt erzeugt und als CC0 freigegeben (`conf/sounds/wartemusik-*.wav`)
+- **Eigene Datei**: in der Weboberfläche hochladen (WAV, MP3, M4A/AAC, OGG oder FLAC, höchstens 25 MB und 2 Minuten). Sie wird umgewandelt und etwas leiser gestellt; bei zwei SBCs wird sie auf den Sekundärknoten übertragen. Bei fremder Musik die Rechte für Wartemusik beachten.
+
+Jede Variante lässt sich in den Einstellungen anhören. Hält der Teams-Benutzer selbst, spielt Teams seine eigene Wartemusik ab.
 
 ## Gesprächsaufzeichnung
 
@@ -347,7 +354,12 @@ Der SBC kann Gespräche ausgewählter Teams-Nummern aufzeichnen und an ein exter
 
 Jede Antwort mit Status 2xx gilt als angenommen. Die meisten Aufzeichnungs- oder Ablagesysteme nehmen so etwas über einen kleinen Webhook entgegen (z. B. Azure Function, Power Automate mit HTTP-Trigger oder ein eigener Dienst, der die Datei in SharePoint oder einem Archiv ablegt).
 
-**Ansage:** Mitgeliefert ist `conf/sounds/aufzeichnung.wav` (synthetische Stimme: «Dieses Gespräch wird zu Qualitäts- und Nachweiszwecken aufgezeichnet.»). Eine eigene Ansage als `sounds/aufzeichnung.wav` ablegen (siehe `sounds/README.md`).
+**Ansage:** «Das nachfolgende Gespräch wird aus Qualitätsgründen aufgezeichnet.» Unter Einstellungen › Gesprächsaufzeichnung › «Stimme der Ansage» stehen zur Wahl:
+
+- **Männliche Stimme** (Standard) bzw. **Weibliche Stimme**: mitgeliefert unter `conf/sounds/`, synthetische Stimmen aus [Piper](https://github.com/rhasspy/piper) mit CC0-Stimmdaten
+- **Eigene Datei**: direkt in der Weboberfläche hochladen (WAV, MP3, M4A/AAC, OGG oder FLAC, höchstens 10 MB und 30 Sekunden). Die Datei wird automatisch in WAV (Mono, 16 kHz) umgewandelt, Stille am Anfang und Ende gekürzt und die Lautstärke angeglichen. Bei zwei SBCs überträgt der Primärknoten sie auf den Sekundärknoten.
+
+Jede Variante lässt sich in den Einstellungen anhören. Die Wahl gilt nach «Übernehmen».
 
 Die Übersicht zeigt Admins den Stand (Upload-Ziel, noch nicht übertragene Aufnahmen, letzter Fehler); im Verlauf sind aufgezeichnete Gespräche markiert. Teams-interne Gespräche und Gespräche anderer Nummern erfasst der SBC nicht. Für eine umfassende Aufzeichnung in Teams sind zertifizierte Compliance-Recording-Lösungen gedacht.
 
@@ -408,7 +420,7 @@ Der teuerste Fall ist ein gekapertes Teams-Konto, das ins Ausland telefoniert. D
 | Netz | Teams nur über TLS aus den Microsoft-Netzen, Provider nur aus `PROVIDER_ALLOWED_CIDRS`, Port 5060 geschlossen, Event Socket nur lokal |
 | Kein Relais | Anrufe vom Provider gehen nur zu Teams; Weiterleitungen (REFER) nur an `*.pstnhub.microsoft.com`; keine Registrierungen am SBC |
 | Länder | Nur Ziele in `ALLOWED_COUNTRY_CODES`, alles andere wird mit 403 abgelehnt |
-| Vorwahlen | `BLOCKED_PREFIXES` (Satellit, Sonderdienste) und Mehrwertnummern immer gesperrt |
+| Vorwahlen | `BLOCKED_PREFIXES` (Satellit, Sonderdienste, eigene Bereiche wie `0848`) und Mehrwertnummern immer gesperrt |
 | Gleichzeitige Gespräche | Pro Absender `MAX_CALLS_PER_USER`, insgesamt `MAX_OUTBOUND_CALLS` – weitere Anrufe erhalten «besetzt» |
 | Dauer | Gespräche nach aussen enden nach `MAX_CALL_MINUTES` |
 | Warnung | Mehr als `FRAUD_ALERT_PER_HOUR` Auslandsanrufe pro Stunde: roter Hinweis in der Übersicht und Eintrag im Log |

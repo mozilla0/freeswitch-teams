@@ -16,7 +16,7 @@ GUI_KEYS="PROVIDER_PROXY PROVIDER_USERNAME PROVIDER_PASSWORD PROVIDER_REALM PROV
           PROVIDER_NUMBER_FORMAT PROVIDER_CALLER_ID_IN_FROM PROVIDER_ALLOWED_CIDRS
           DEFAULT_COUNTRY_CODE BLOCK_PREMIUM MAX_SESSIONS LOG_LEVEL TLS_VERIFY_POLICY
           ALLOWED_COUNTRY_CODES BLOCKED_PREFIXES MAX_CALLS_PER_USER MAX_OUTBOUND_CALLS MAX_CALL_MINUTES
-          FRAUD_ALERT_PER_HOUR RECORDING_NUMBERS RECORDING_ANNOUNCEMENT HOLD_MUSIC"
+          FRAUD_ALERT_PER_HOUR RECORDING_NUMBERS RECORDING_ANNOUNCEMENT RECORDING_ANNOUNCEMENT_VOICE HOLD_MUSIC HOLD_MUSIC_TRACK"
 
 fail() { echo "FEHLER: $*" >&2; exit 1; }
 
@@ -135,6 +135,11 @@ render_config() {
   # Gesprächsaufzeichnung (leer = aus)
   export RECORDING_NUMBERS="${RECORDING_NUMBERS:-}"
   export RECORDING_ANNOUNCEMENT="${RECORDING_ANNOUNCEMENT:-true}"
+  # Ohne Einstellung gilt eine eigene Datei im Ordner sounds/ (wie bis Version 0.10)
+  if [ -z "${RECORDING_ANNOUNCEMENT_VOICE:-}" ] && [ -r /etc/freeswitch-teams/sounds/aufzeichnung.wav ]; then
+    RECORDING_ANNOUNCEMENT_VOICE=eigene
+  fi
+  export RECORDING_ANNOUNCEMENT_VOICE="${RECORDING_ANNOUNCEMENT_VOICE:-maennlich}"
   # Wartemusik, wenn die Gegenseite hält (true/false)
   export HOLD_MUSIC="${HOLD_MUSIC:-true}"
 
@@ -178,7 +183,17 @@ render_config() {
     done
   }
   digits_list "$ALLOWED_COUNTRY_CODES" ALLOWED_COUNTRY_CODES; cc_list="$dl_out"
-  digits_list "$BLOCKED_PREFIXES" BLOCKED_PREFIXES; bp_list="$dl_out"
+  # Gesperrte Vorwahlen: international (881, +4190, 004190) oder national (0848 -> +41848)
+  bp_list=""
+  for d in $(printf '%s' "$BLOCKED_PREFIXES" | tr ',' ' '); do
+    case "$d" in
+      +*) d="${d#+}" ;;
+      00*) d="${d#00}" ;;
+      0??*) d="${DEFAULT_COUNTRY_CODE}${d#0}" ;;
+    esac
+    case "$d" in ''|0*|*[!0-9]*) fail "BLOCKED_PREFIXES: ungültiger Eintrag «$d»" ;; esac
+    bp_list="${bp_list:+$bp_list|}$d"
+  done
   # (?!) passt nie – so bleibt die Regel wirkungslos, wenn die Liste leer ist
   if [ -n "$cc_list" ]; then INTL_DENY_REGEX="^\\+(?!(?:$cc_list))"; else INTL_DENY_REGEX='(?!)'; fi
   if [ -n "$bp_list" ]; then BLOCKED_PREFIX_REGEX="^\\+(?:$bp_list)"; else BLOCKED_PREFIX_REGEX='(?!)'; fi
@@ -192,22 +207,44 @@ render_config() {
   done
   if [ -n "$rec_list" ]; then RECORDING_REGEX="^\\+?(?:$rec_list)$"; else RECORDING_REGEX='(?!)'; fi
   case "$RECORDING_ANNOUNCEMENT" in true|false) ;; *) fail "RECORDING_ANNOUNCEMENT muss true oder false sein" ;; esac
-  # Eigene Ansage (sounds/aufzeichnung.wav im Repo-Verzeichnis) hat Vorrang vor der mitgelieferten
-  if [ -r /etc/freeswitch-teams/sounds/aufzeichnung.wav ]; then
-    RECORDING_ANNOUNCEMENT_FILE=/etc/freeswitch-teams/sounds/aufzeichnung.wav
-  else
-    RECORDING_ANNOUNCEMENT_FILE=/etc/freeswitch/sounds/aufzeichnung.wav
-  fi
+  # Stimme der Ansage: mitgeliefert (männlich/weiblich) oder eigene Datei.
+  # Eigene Datei: in der Weboberfläche hochgeladen, sonst sounds/aufzeichnung.wav im Repo-Verzeichnis.
+  case "$RECORDING_ANNOUNCEMENT_VOICE" in
+    maennlich|weiblich)
+      RECORDING_ANNOUNCEMENT_FILE="/etc/freeswitch/sounds/aufzeichnung-${RECORDING_ANNOUNCEMENT_VOICE}.wav" ;;
+    eigene)
+      if [ -r /var/lib/freeswitch-teams/sounds/aufzeichnung-eigene.wav ]; then
+        RECORDING_ANNOUNCEMENT_FILE=/var/lib/freeswitch-teams/sounds/aufzeichnung-eigene.wav
+      elif [ -r /etc/freeswitch-teams/sounds/aufzeichnung.wav ]; then
+        RECORDING_ANNOUNCEMENT_FILE=/etc/freeswitch-teams/sounds/aufzeichnung.wav
+      else
+        echo "WARNUNG: Keine eigene Ansage vorhanden – verwende die männliche Stimme" >&2
+        RECORDING_ANNOUNCEMENT_FILE=/etc/freeswitch/sounds/aufzeichnung-maennlich.wav
+      fi ;;
+    *) fail "RECORDING_ANNOUNCEMENT_VOICE muss maennlich, weiblich oder eigene sein" ;;
+  esac
   export RECORDING_REGEX RECORDING_ANNOUNCEMENT_FILE
 
-  # Wartemusik: eigene Datei (sounds/wartemusik.wav) vor der mitgelieferten
-  case "$HOLD_MUSIC" in
-    true)
-      if [ -r /etc/freeswitch-teams/sounds/wartemusik.wav ]; then
-        PROVIDER_HOLD_MUSIC=/etc/freeswitch-teams/sounds/wartemusik.wav
+  # Wartemusik: mitgelieferte Melodie oder eigene Datei (hochgeladen bzw. sounds/wartemusik.wav)
+  if [ -z "${HOLD_MUSIC_TRACK:-}" ] && [ -r /etc/freeswitch-teams/sounds/wartemusik.wav ]; then
+    HOLD_MUSIC_TRACK=eigene
+  fi
+  HOLD_MUSIC_TRACK="${HOLD_MUSIC_TRACK:-arpeggio}"
+  case "$HOLD_MUSIC_TRACK" in
+    arpeggio|klavier) hold_file="/etc/freeswitch/sounds/wartemusik-${HOLD_MUSIC_TRACK}.wav" ;;
+    eigene)
+      if [ -r /var/lib/freeswitch-teams/sounds/wartemusik-eigene.wav ]; then
+        hold_file=/var/lib/freeswitch-teams/sounds/wartemusik-eigene.wav
+      elif [ -r /etc/freeswitch-teams/sounds/wartemusik.wav ]; then
+        hold_file=/etc/freeswitch-teams/sounds/wartemusik.wav
       else
-        PROVIDER_HOLD_MUSIC=/etc/freeswitch/sounds/wartemusik.wav
+        echo "WARNUNG: Keine eigene Wartemusik vorhanden – verwende Melodie 1" >&2
+        hold_file=/etc/freeswitch/sounds/wartemusik-arpeggio.wav
       fi ;;
+    *) fail "HOLD_MUSIC_TRACK muss arpeggio, klavier oder eigene sein" ;;
+  esac
+  case "$HOLD_MUSIC" in
+    true) PROVIDER_HOLD_MUSIC="$hold_file" ;;
     false) PROVIDER_HOLD_MUSIC=silence ;;
     *) fail "HOLD_MUSIC muss true oder false sein" ;;
   esac

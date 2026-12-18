@@ -2,6 +2,23 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.11.0] – 2026-12-18
+
+### Neu
+
+- Einstellung «Stimme der Ansage»: männliche oder weibliche Stimme (beide mitgeliefert) oder eigene Datei. Jede Variante lässt sich in den Einstellungen anhören
+- Eigene Ansage direkt in der Weboberfläche hochladen (WAV, MP3, M4A/AAC, OGG, FLAC bis 25 MB und 30 Sekunden). Die Datei wird in WAV umgewandelt, Stille gekürzt und die Lautstärke angeglichen; bei zwei SBCs wird sie auf den Sekundärknoten übertragen
+- Zweite Wartemusik «Melodie 2 (E-Piano)», eigens erzeugt und CC0. Neue Einstellung «Musikstück» (Melodie 1, Melodie 2 oder eigene Datei) mit Hörprobe; eigene Wartemusik lässt sich wie die Ansage in der Weboberfläche hochladen (bis 2 Minuten)
+- Gesperrte Vorwahlen nehmen jetzt auch nationale Bereiche mit 0 an (z. B. 0848, 0842) sowie internationale mit + oder 00. So lässt sich die Sperre der Mehrwertnummern um eigene Bereiche ergänzen
+
+### Geändert
+
+- Mitgelieferte Dateien heissen jetzt `aufzeichnung-maennlich.wav`, `aufzeichnung-weiblich.wav`, `wartemusik-arpeggio.wav` und `wartemusik-klavier.wav`. Eigene Dateien unter `sounds/` gelten weiterhin, solange in den Einstellungen nichts anderes gewählt ist
+
+### Behoben
+
+- Spalte «Ton»: «kein Ton vom Provider» statt «kein Ton von Provider»
+
 ## [0.10.0] – 2026-12-18
 
 ### Neu

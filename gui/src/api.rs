@@ -86,7 +86,7 @@ pub async fn security_headers(req: Request, next: Next) -> Response {
     h.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(
-            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
+            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; \
              connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
         ),
     );
@@ -1002,8 +1002,18 @@ async fn sync_settings(state: &AppState) -> Option<Result<(), String>> {
     let c = state.cluster.as_ref().filter(|c| c.is_primary())?;
     let mut values = settings::load_overrides(&state.cfg.settings_file);
     values.retain(|k, _| !c.no_sync.contains(k));
+    // Eigene Audiodateien mitschicken (null = keine, auf dem Sekundärknoten löschen)
+    use base64::Engine;
+    let mut sounds = serde_json::Map::new();
+    for kind in crate::sound::KINDS {
+        let data = tokio::fs::read(crate::sound::custom_path(&state.cfg.settings_file, kind))
+            .await
+            .ok()
+            .map(|d| base64::engine::general_purpose::STANDARD.encode(d));
+        sounds.insert(kind.key().into(), json!(data));
+    }
     Some(
-        c.call("settings", &json!({ "values": values }))
+        c.call("settings", &json!({ "values": values, "sounds": sounds }))
             .await
             .map(|_| ()),
     )
@@ -1042,6 +1052,156 @@ pub fn store_synced_settings(
     }
     settings::save(path, &next).map_err(|e| e.to_string())?;
     Ok(next.len())
+}
+
+/// Eigene Audiodateien vom Primärknoten übernehmen (null = löschen)
+async fn store_synced_sounds(state: &AppState, sounds: &Value) -> Result<(), String> {
+    for kind in crate::sound::KINDS {
+        // Fehlt der Eintrag (ältere Version), bleibt die Datei unverändert
+        let Some(v) = sounds.get(kind.key()) else {
+            continue;
+        };
+        let path = crate::sound::custom_path(&state.cfg.settings_file, kind);
+        match v.as_str() {
+            None => match tokio::fs::remove_file(&path).await {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+                _ => {}
+            },
+            Some(b64) => {
+                use base64::Engine;
+                let data = base64::engine::general_purpose::STANDARD
+                    .decode(b64)
+                    .map_err(|e| e.to_string())?;
+                if !crate::sound::is_own_wav(&data) {
+                    return Err(format!("Ungültige Datei für {}", kind.label()));
+                }
+                if tokio::fs::read(&path).await.ok().as_deref() != Some(&data[..]) {
+                    crate::sound::store(&path, &data)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Ansage vor der Aufzeichnung und Wartemusik
+// ---------------------------------------------------------------------------
+
+fn sound_kind(kind: &str) -> ApiResult<crate::sound::SoundKind> {
+    crate::sound::SoundKind::parse(kind)
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Unbekannte Audiodatei".into()))
+}
+
+async fn sound_json(state: &AppState, kind: crate::sound::SoundKind) -> Value {
+    let path = crate::sound::custom_path(&state.cfg.settings_file, kind);
+    let custom = match tokio::fs::read(&path).await {
+        Ok(d) => {
+            let modified = tokio::fs::metadata(&path)
+                .await
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs());
+            json!({
+                "seconds": crate::sound::wav_seconds(&d).map(|s| (s * 10.0).round() / 10.0),
+                "modified": modified,
+            })
+        }
+        Err(_) => Value::Null,
+    };
+    json!({ "custom": custom, "max_seconds": kind.max_seconds() })
+}
+
+pub async fn sound_info(
+    State(state): State<Shared>,
+    Path(kind): Path<String>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(sound_json(&state, sound_kind(&kind)?).await))
+}
+
+/// Zum Anhören: mitgelieferte Variante oder eigene Datei
+pub async fn sound_audio(
+    State(state): State<Shared>,
+    Path((kind, variant)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    let kind = sound_kind(&kind)?;
+    let data = if variant == "eigene" {
+        tokio::fs::read(crate::sound::custom_path(&state.cfg.settings_file, kind))
+            .await
+            .map_err(|_| {
+                ApiError(
+                    StatusCode::NOT_FOUND,
+                    "Keine eigene Datei hochgeladen".into(),
+                )
+            })?
+    } else {
+        kind.builtin()
+            .iter()
+            .find(|(k, _)| *k == variant)
+            .map(|(_, d)| d.to_vec())
+            .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Unbekannte Variante".into()))?
+    };
+    Ok((
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static("audio/wav")),
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+        ],
+        data,
+    )
+        .into_response())
+}
+
+/// Eigene Datei hochladen: wird umgewandelt und auf den Sekundärknoten übertragen
+pub async fn sound_upload(
+    State(state): State<Shared>,
+    Extension(user): Extension<auth::SessionUser>,
+    Path(kind): Path<String>,
+    body: axum::body::Bytes,
+) -> ApiResult<Json<Value>> {
+    let kind = sound_kind(&kind)?;
+    require_admin(&user)?;
+    require_not_secondary(&state)?;
+    let wav = tokio::task::spawn_blocking(move || crate::sound::convert(&body, kind))
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(bad_request)?;
+    let path = crate::sound::custom_path(&state.cfg.settings_file, kind);
+    crate::sound::store(&path, &wav).await.map_err(|e| {
+        ApiError(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("{} speichern: {e}", kind.label()),
+        )
+    })?;
+    tracing::info!("Eigene {} hochgeladen durch {}", kind.label(), user.upn);
+    let sync = sync_settings(&state).await;
+    let mut info = sound_json(&state, kind).await;
+    info["sync"] = sync_json(sync);
+    Ok(Json(info))
+}
+
+pub async fn sound_delete(
+    State(state): State<Shared>,
+    Extension(user): Extension<auth::SessionUser>,
+    Path(kind): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let kind = sound_kind(&kind)?;
+    require_admin(&user)?;
+    require_not_secondary(&state)?;
+    let path = crate::sound::custom_path(&state.cfg.settings_file, kind);
+    match tokio::fs::remove_file(&path).await {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+        }
+        _ => {}
+    }
+    tracing::info!("Eigene {} gelöscht durch {}", kind.label(), user.upn);
+    let sync = sync_settings(&state).await;
+    let mut info = sound_json(&state, kind).await;
+    info["sync"] = sync_json(sync);
+    Ok(Json(info))
 }
 
 pub async fn sync_now(
@@ -1246,6 +1406,10 @@ pub async fn cluster_endpoint(
                 let values: BTreeMap<String, String> =
                     serde_json::from_value(req["values"].clone()).map_err(|e| e.to_string())?;
                 let n = store_synced_settings(&state, values)?;
+                // Ältere Primärknoten schicken kein Feld «sounds»: dann nichts ändern
+                if let Some(sounds) = req.get("sounds") {
+                    store_synced_sounds(&state, sounds).await?;
+                }
                 tracing::info!("Einstellungen vom Primärknoten übernommen ({n} Werte)");
                 Ok(json!({ "saved": n }))
             }

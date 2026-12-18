@@ -6,8 +6,9 @@ const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
 // Anzeige für Ja/Nein-Werte; gespeichert wird weiterhin true/false
+const OPTION_LABELS = { true: "Ein", false: "Aus", maennlich: "Männliche Stimme", weiblich: "Weibliche Stimme", eigene: "Eigene Datei", arpeggio: "Melodie 1 (Arpeggio)", klavier: "Melodie 2 (E-Piano)" };
 function optionText(o) {
-  return o === "true" ? "Ein" : o === "false" ? "Aus" : o;
+  return OPTION_LABELS[o] || o;
 }
 
 function el(tag, attrs = {}, ...children) {
@@ -379,15 +380,15 @@ function srtpText(c) {
 }
 
 // Ton-Prüfung: kommen auf beiden Seiten RTP-Pakete an?
-const MEDIA_SIDES = [["provider", "Provider"], ["teams", "Teams"]];
+const MEDIA_SIDES = [["provider", "Provider", "vom Provider"], ["teams", "Teams", "von Teams"]];
 function mediaCell(c) {
   const m = c.media || {};
-  const parts = MEDIA_SIDES.filter(([k]) => m[k]).map(([k, label]) => {
+  const parts = MEDIA_SIDES.filter(([k]) => m[k]).map(([k, label, from]) => {
     const s = m[k];
     const mos = s.mos ? ` · MOS ${String(s.mos).replace(".", ",")}` : "";
     const title = `Von ${label} empfangen: ${s.in_packets} Pakete, an ${label} gesendet: ${s.out_packets} Pakete${mos}`;
     if (s.state === "ok") return pill(`${label} ✓`, "ok", title);
-    if (s.state === "silent") return pill(`kein Ton von ${label}`, "bad", title);
+    if (s.state === "silent") return pill(`kein Ton ${from}`, "bad", title);
     return pill(`${label} …`, "neutral", title);
   });
   return parts.length ? parts : [document.createTextNode("–")];
@@ -638,6 +639,72 @@ function renderField(f, locked = false) {
     ),
     input,
     f.help ? help : null,
+    SOUND_FIELDS[f.key] ? soundBox(SOUND_FIELDS[f.key], input, ro) : null,
+  );
+}
+
+// Ansage und Wartemusik: anhören, eigene Datei hochladen oder löschen
+const SOUND_FIELDS = {
+  RECORDING_ANNOUNCEMENT_VOICE: { kind: "announcement", name: "Ansage", fallback: "die männliche Stimme" },
+  HOLD_MUSIC_TRACK: { kind: "hold", name: "Wartemusik", fallback: "Melodie 1" },
+};
+
+function soundBox(cfg, select, ro) {
+  const base = `/api/sounds/${cfg.kind}`;
+  const audio = el("audio", { controls: true, preload: "none", class: "announce-audio" });
+  const status = el("span", { class: "small" });
+  const msg = el("span", { class: "small" });
+  const setSrc = () => { audio.src = `${base}/${encodeURIComponent(select.value)}`; };
+  select.addEventListener("change", setSrc);
+  setSrc();
+  const file = el("input", { type: "file", accept: "audio/*,.wav,.mp3,.m4a,.aac,.ogg,.flac", "aria-label": `Eigene ${cfg.name} auswählen` });
+  const show = (info) => {
+    const c = info && info.custom;
+    status.textContent = c
+      ? `Eigene ${cfg.name}: ${String(c.seconds ?? "?").replace(".", ",")} s, hochgeladen ${c.modified ? timeCH(new Date(c.modified * 1000)) : ""}`
+      : `Keine eigene ${cfg.name} hochgeladen.`;
+    del.hidden = !c || ro;
+  };
+  const report = (text, ok) => { msg.textContent = text; msg.className = "small " + (ok ? "ok" : "bad"); };
+  const upload = el("button", { type: "button", class: "btn secondary", text: "Hochladen",
+    onclick: async () => {
+      const f = file.files[0];
+      if (!f) { report("Bitte zuerst eine Datei auswählen.", false); return; }
+      if (f.size > 25 * 1024 * 1024) { report("Die Datei ist grösser als 25 MB.", false); return; }
+      upload.disabled = true;
+      report("Wird umgewandelt …", true);
+      try {
+        const res = await fetch(base, { method: "POST", credentials: "same-origin",
+          headers: { "X-Requested-With": "sbc-gui", "Content-Type": "application/octet-stream" }, body: f });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+          const m = (data && data.error) || `Fehler ${res.status}`;
+          if (m.startsWith("REAUTH:")) showReauth(m.replace(/^REAUTH:\s*/, ""));
+          throw new Error(m.replace(/^REAUTH:\s*/, ""));
+        }
+        show(data);
+        file.value = "";
+        select.value = "eigene";
+        setSrc();
+        report("Hochgeladen. «Eigene Datei» ist ausgewählt – speichern und «Übernehmen», damit sie gilt." + syncText(data.sync), !data.sync || data.sync.ok);
+      } catch (err) {
+        report(err.message, false);
+      } finally {
+        upload.disabled = false;
+      }
+    } });
+  const del = el("button", { type: "button", class: "btn secondary", text: "Eigene löschen", hidden: true,
+    onclick: async () => {
+      if (!confirm(`Eigene ${cfg.name} löschen? Ist «Eigene Datei» gewählt, gilt danach ${cfg.fallback}.`)) return;
+      try { const r = await api("DELETE", `/sounds/${cfg.kind}`); show(r); setSrc(); report("Gelöscht." + syncText(r.sync), true); }
+      catch (err) { report(err.message, false); }
+    } });
+  api("GET", `/sounds/${cfg.kind}`).then(show).catch(() => show(null));
+  return el("div", { class: "announce" },
+    audio,
+    status,
+    ro ? null : el("div", { class: "announce-upload" }, file, upload, del),
+    msg,
   );
 }
 
