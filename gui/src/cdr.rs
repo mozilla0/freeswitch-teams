@@ -259,6 +259,8 @@ impl CdrStore {
         opts.mode(0o600);
         let mut f = opts.open(&path).await?;
         f.write_all(line.as_bytes()).await?;
+        // tokio schreibt im Hintergrund: erst flush stellt sicher, dass die Zeile in der Datei steht
+        f.flush().await?;
         Ok(())
     }
 
@@ -605,7 +607,11 @@ mod tests {
 
     #[tokio::test]
     async fn merges_b_leg() {
-        let dir = std::env::temp_dir().join(format!("cdr-merge-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "cdr-merge-{}-{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
         let _ = fs::remove_dir_all(&dir).await;
         let store = CdrStore {
             dir: dir.clone(),
@@ -660,6 +666,7 @@ mod tests {
             .insert(k, (leg, std::time::Instant::now()));
         store.flush(true).await;
         let got = store.query(1, Utc::now()).await;
+        assert_eq!(got.len(), 1, "{got:?}");
         let bl = got[0].b.clone().unwrap();
         assert_eq!(
             (bl.side.as_str(), bl.gateway.as_str(), bl.srtp),

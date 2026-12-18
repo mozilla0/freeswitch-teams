@@ -11,6 +11,10 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog]
 - Anrufverlauf: Filter nach Richtung, Ergebnis, Inland/Ausland, nur aufgezeichnete Gespräche und nur Gespräche mit Ton-Problem; der CSV-Export übernimmt die Filter
 - Anrufverlauf: Symbol bei der externen Nummer zeigt Inland (Schweizerkreuz) oder Ausland (Globus)
 
+### Behoben
+
+- Anrufverlauf: Einträge werden sofort vollständig in die Datei geschrieben (bisher konnte ein Eintrag kurz fehlen, wenn der Verlauf direkt nach dem Gespräch abgefragt wurde)
+
  – 2026-12-18
 
 ### Behoben
