@@ -1,5 +1,7 @@
 # Eigene Ansagen
 
+**Deutsch** · [English](README.en.md)
+
 Dateien hier gelten, wenn in den Einstellungen «Eigene Datei» gewählt ist und in der Weboberfläche keine hochgeladen wurde. Liegt hier eine Datei und ist nichts eingestellt, wird sie wie bisher verwendet.
 
 | Datei | Verwendung |

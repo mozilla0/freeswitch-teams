@@ -1,5 +1,7 @@
 # freeswitch-teams
 
+**Deutsch** · [English](README.en.md)
+
 FreeSWITCH als Session Border Controller (SBC) zwischen **Microsoft Teams Direct Routing** und einem **beliebigen SIP-Trunk mit Registrierung**. Läuft als Docker-Container auf einem Linux-Server oder einer VPS, mit einer Weboberfläche in Rust für Status, Gespräche, Log und Einstellungen. Anmeldung an der Weboberfläche nur über Microsoft Entra ID mit MFA.
 
 ```
@@ -42,7 +44,7 @@ Gateways, Gespräche und Verlauf in den Screenshots sind Beispieldaten aus einer
 - Ausfallsicherheit über alle drei Microsoft-Proxys
 - Registrierung beim Provider mit Benutzer und Passwort, SIP über UDP, TCP oder TLS
 - Rufnummern-Normalisierung: eingehend nach E.164 (+41…), ausgehend im Format, das der Provider erwartet
-- Weiterleitungen aus Teams (REFER) werden im SBC aufgelöst
+- Weiterleitungen aus Teams (REFER) werden im SBC aufgelöst, auch an Teams-Benutzer (REFER ohne Benutzerteil)
 - Sperre für Mehrwertnummern (0900/0901/0906)
 - Zugriff nur von den Microsoft-Netzen bzw. den Netzen des Providers
 - Zertifikat aus beliebigem ACME-Client (z. B. certbot), Wechsel ohne Gesprächsabbruch
@@ -381,7 +383,7 @@ $perm = Invoke-MgGraphRequest POST "v1.0/sites/$($site.id)/permissions" -Body (@
 Invoke-MgGraphRequest PATCH "v1.0/sites/$($site.id)/permissions/$($perm.id)" -Body (@{ roles = @('fullcontrol') } | ConvertTo-Json)
 ```
 
-Jede Aufnahme landet unter `Aufzeichnungen/JJJJ/MM/` mit Beginn, Richtung, Nummern, Dauer und Teams-Benutzer. Der beteiligte Teams-Benutzer erhält Leserecht auf seine Aufnahmen (ohne Einladungsmail); Site-Besitzer sehen alle. Die Löschfrist lässt sich mit einer Aufbewahrungsrichtlinie auf der Site steuern.
+Jede Aufnahme landet unter `Aufzeichnungen/JJJJ/MM/` mit Beginn, Richtung, Nummern, Dauer und Teams-Benutzer. Der beteiligte Teams-Benutzer erhält Leserecht auf seine Aufnahmen (ohne Einladungsmail); Site-Besitzer sehen alle. Die Löschfrist lässt sich mit einer Aufbewahrungsrichtlinie auf der Site steuern. In Teams zeigt sie die App [spfx-callrecording](https://github.com/mozilla0/spfx-callrecording) an.
 
 **Anhören:** Im Anrufverlauf zeigen die Details eines aufgezeichneten Gesprächs einen Player, solange die Aufnahme noch auf dem SBC liegt (also bis zum Upload bzw. höchstens `RECORDING_LOCAL_DAYS`). Nur `SBC.Admin` kann Aufnahmen anhören; jeder Zugriff steht mit Benutzer und Gesprächs-UUID im Log.
 
@@ -516,7 +518,7 @@ $aa     = New-CsAutoAttendant -Name "Zentrale" -LanguageId "de-DE" -TimeZoneId "
 New-CsOnlineApplicationInstanceAssociation -Identities @($ra.ObjectId) -ConfigurationId $aa.Identity -ConfigurationType AutoAttendant
 ```
 
-Begrüssung, Öffnungszeiten und Menü lassen sich danach im Teams Admin Center unter *Sprache › Automatische Telefonzentralen* anpassen.
+Begrüssung, Öffnungszeiten und Menü lassen sich danach im Teams Admin Center unter *Sprache › Automatische Telefonzentralen* anpassen. Für eine Warteschlange mit Vermittlungskonsole in Teams siehe [spfx-teams-attendant](https://github.com/mozilla0/spfx-teams-attendant).
 
 ## Betrieb
 
@@ -559,6 +561,8 @@ Gesprächsfluss im Überblick:
 | Teams → Provider | `from-teams` | Mehrwertnummern sperren, Nummer und Absender nach `PROVIDER_NUMBER_FORMAT`, Bridge an `provider` |
 | Weiterleitung aus Teams | `refer` | Neuer Anruf an die Refer-To-URI bei Microsoft, Referred-By wird mitgeschickt |
 
+FreeSWITCH wird mit einem kleinen Patch gebaut (`docker/patches/`): Leitet Teams an einen Teams-Benutzer weiter, fehlt in der Refer-To-URI der Benutzerteil. Ungepatcht bestätigt FreeSWITCH ein solches REFER mit 202, führt es aber nie aus.
+
 ## Fehlersuche
 
 | Problem | Ursache / Lösung |
@@ -572,7 +576,7 @@ Gesprächsfluss im Überblick:
 | Ton nur in eine Richtung | Unter «Gespräche» zeigt die Spalte «Ton», von welcher Seite nichts ankommt («kein Ton von Teams» bzw. «kein Ton vom Provider»); der Verlauf merkt sich das. Kommt von einer Seite nichts, blockiert meist eine Firewall (Host, Hoster oder Provider) UDP 40000–40999 von dieser Seite, oder die Gegenseite schickt den Ton an eine falsche Adresse (`PUBLIC_IP` prüfen) |
 | Teams zeigt den Anrufer ohne +41 | Der Provider schickt die nationale Nummer als Anzeigenamen. Ab 0.10.0 ersetzt der SBC einen reinen Ziffern-Namen durch die Nummer im Format +41… |
 | Absender wird vom Provider abgelehnt | `PROVIDER_NUMBER_FORMAT` oder `PROVIDER_CALLER_ID_IN_FROM` anpassen; die Nummer muss zum Trunk gehören |
-| Weiterleitung schlägt fehl | Log nach «Weiterleitung» durchsuchen; Ziel und x-m/x-t-Parameter mit SIP-Trace prüfen |
+| Weiterleitung schlägt fehl | Log nach «Weiterleitung» durchsuchen; Ziel und x-m/x-t-Parameter mit SIP-Trace prüfen. Weiterleitung an einen Teams-Benutzer mit Stille und danach Fehler 481: auf 0.14.1 oder neuer aktualisieren |
 | Weboberfläche: «Anmeldung ohne MFA ist nicht erlaubt (Methoden: pwd)» | Entra ID hat für diese Anmeldung keine MFA verlangt (z. B. Security Defaults mit gemerkter Sitzung). Conditional-Access-Richtlinie einrichten: Zielressource = die App des SBC, Gewähren = «Multi-Faktor-Authentifizierung erforderlich» bzw. eine Authentifizierungsstärke. Danach neu anmelden |
 | Weboberfläche: «hat keine Rolle» | Benutzer/Gruppe in Entra ID der App-Rolle `SBC.Admin` oder `SBC.Reader` zuweisen |
 | Weboberfläche: AADSTS700027 / invalid_client | Zertifikat nicht (oder ein anderes) in der App-Registrierung hochgeladen; Fingerabdruck mit `deploy/ops.sh status` vergleichen |
@@ -591,7 +595,7 @@ Gesprächsfluss im Überblick:
 | Bereich | Stand |
 |---|---|
 | Provider | Schweizer SIP-Trunk mit Registrierung über UDP, Nummern im E.164-Format |
-| Teams | Direct Routing, SIP-OPTIONS zu allen drei Microsoft-Proxys, Anrufe Provider → Teams und Teams → Provider mit SRTP, Telefonzentrale mit Ressourcenkonto |
+| Teams | Direct Routing, SIP-OPTIONS zu allen drei Microsoft-Proxys, Anrufe Provider → Teams und Teams → Provider mit SRTP, Telefonzentrale mit Ressourcenkonto, Weiterleitungen eines Telefonie-Bots an Teams-Benutzer |
 | Zertifikat SIP/TLS | Let's Encrypt, übernommen aus Traefik (Pangolin) mit `tls-from-traefik.sh` |
 | Weboberfläche | Anmeldung über Entra ID mit MFA, Rollen Admin und Leser, Betrieb hinter Pangolin |
 | Betrieb | Debian auf einer VPS mit ufw und Cloud-Firewall, Images aus ghcr.io |
@@ -610,6 +614,7 @@ Gesprächsfluss im Überblick:
 ```
 docker/
   Dockerfile          FreeSWITCH aus dem Quellcode (sofia-sip, spandsp, FreeSWITCH)
+  patches/            kleine Korrekturen an FreeSWITCH, beim Build angewendet
   modules.conf        Gebaute Module
   entrypoint.sh       Start im Container
   fs-prepare.sh       Erzeugt Konfiguration aus .env und Weboberfläche, bereitet TLS auf
@@ -635,6 +640,8 @@ scripts/
   gui-cert.sh               Zertifikat der Weboberfläche für Entra ID erzeugen
   entra-app.ps1             App-Registrierung in Entra ID
   teams-setup.ps1           Teams-Konfiguration per PowerShell
+  sharepoint-setup.ps1      SharePoint-Site und Bibliothek für Aufzeichnungen
+sounds/                     eigene Ansagen und Wartemusik (siehe sounds/README.md)
 assets/                     Logo (SVG) und Entra-App-Logo (PNG 215×215)
 CHANGELOG.md                Änderungen; oberste Version = App-Version
 ```
