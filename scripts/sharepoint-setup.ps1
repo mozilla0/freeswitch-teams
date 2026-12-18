@@ -29,6 +29,8 @@ param(
     # Besitzer der Site (UPN)
     [Parameter(Mandatory)][string]$Owner,
     [string]$SitePath = '/sites/app-callrecording',
+    # App-Berechtigung (Sites.Selected) nicht hier setzen, z. B. weil sie per Graph erteilt wurde
+    [switch]$SkipAppPermission,
     [string]$Title = 'Gesprächsaufzeichnung'
 )
 
@@ -59,16 +61,25 @@ if (-not $site) {
 }
 
 # 2. Zugriff der SBC-App auf genau diese Site (Sites.Selected)
-$existing = Get-PnPAzureADAppSitePermission -Site $siteUrl | Where-Object { $_.Apps.Id -contains $SbcAppId.ToString() }
-if (-not $existing) {
-    if ($PSCmdlet.ShouldProcess($siteUrl, "Vollzugriff für App $SbcAppId")) {
-        $perm = Grant-PnPAzureADAppSitePermission -AppId $SbcAppId -DisplayName 'Teams SBC' -Site $siteUrl -Permissions Write
-        # Vollzugriff ist nötig, damit der SBC Leserechte auf einzelne Aufnahmen vergeben kann
-        Set-PnPAzureADAppSitePermission -Site $siteUrl -PermissionId $perm.Id -Permissions FullControl | Out-Null
-        Write-Host 'App-Berechtigung (Vollzugriff auf diese Site) erteilt.'
+if (-not $SkipAppPermission) {
+    try {
+        $existing = Get-PnPAzureADAppSitePermission -Site $siteUrl | Where-Object { $_.Apps.Id -contains $SbcAppId.ToString() }
+        if (-not $existing) {
+            if ($PSCmdlet.ShouldProcess($siteUrl, "Vollzugriff für App $SbcAppId")) {
+                $perm = Grant-PnPAzureADAppSitePermission -AppId $SbcAppId -DisplayName 'Teams SBC' -Site $siteUrl -Permissions Write
+                # Vollzugriff ist nötig, damit der SBC Leserechte auf einzelne Aufnahmen vergeben kann
+                Set-PnPAzureADAppSitePermission -Site $siteUrl -PermissionId $perm.Id -Permissions FullControl | Out-Null
+                Write-Host 'App-Berechtigung (Vollzugriff auf diese Site) erteilt.'
+            }
+        } else {
+            Write-Host 'App-Berechtigung besteht bereits.'
+        }
+    } catch {
+        Write-Warning "App-Berechtigung konnte nicht gesetzt werden: $($_.Exception.Message)"
+        Write-Warning 'Der PnP-App fehlt meist die delegierte Graph-Berechtigung Sites.FullControl.All.'
+        Write-Warning 'Berechtigung per Graph erteilen (siehe README) und das Script mit -SkipAppPermission erneut starten.'
+        throw
     }
-} else {
-    Write-Host 'App-Berechtigung besteht bereits.'
 }
 
 # 3. Bibliothek und Spalten

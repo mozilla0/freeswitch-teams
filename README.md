@@ -371,6 +371,16 @@ Jede Variante lässt sich in den Einstellungen anhören. Die Wahl gilt nach «Ü
 2. In der App-Registrierung die Anwendungsberechtigungen `Sites.Selected`, `TeamsTelephoneNumber.Read.All` und `User.Read.All` hinzufügen und zustimmen.
 3. In der Weboberfläche «Ablage in SharePoint» auf die Site-Adresse setzen.
 
+Fehlt der PnP-App die Graph-Berechtigung `Sites.FullControl.All`, bricht Schritt 1 bei der App-Berechtigung mit «Access denied» ab. Dann den Zugriff mit Microsoft Graph PowerShell erteilen und das Script mit `-SkipAppPermission` erneut starten:
+
+```powershell
+Connect-MgGraph -Scopes Sites.FullControl.All
+$site = Invoke-MgGraphRequest GET "v1.0/sites/firma.sharepoint.com:/sites/app-callrecording"
+$perm = Invoke-MgGraphRequest POST "v1.0/sites/$($site.id)/permissions" -Body (@{
+  roles = @('write'); grantedToIdentities = @(@{ application = @{ id = '<CLIENT-ID-DES-SBC>'; displayName = 'Teams SBC' } }) } | ConvertTo-Json -Depth 5)
+Invoke-MgGraphRequest PATCH "v1.0/sites/$($site.id)/permissions/$($perm.id)" -Body (@{ roles = @('fullcontrol') } | ConvertTo-Json)
+```
+
 Jede Aufnahme landet unter `Aufzeichnungen/JJJJ/MM/` mit Beginn, Richtung, Nummern, Dauer und Teams-Benutzer. Der beteiligte Teams-Benutzer erhält Leserecht auf seine Aufnahmen (ohne Einladungsmail); Site-Besitzer sehen alle. Die Löschfrist lässt sich mit einer Aufbewahrungsrichtlinie auf der Site steuern.
 
 **Anhören:** Im Anrufverlauf zeigen die Details eines aufgezeichneten Gesprächs einen Player, solange die Aufnahme noch auf dem SBC liegt (also bis zum Upload bzw. höchstens `RECORDING_LOCAL_DAYS`). Nur `SBC.Admin` kann Aufnahmen anhören; jeder Zugriff steht mit Benutzer und Gesprächs-UUID im Log.
