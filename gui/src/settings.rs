@@ -52,6 +52,8 @@ pub const FIELDS: &[Field] = &[
     Field { key: "RECORDING_ANNOUNCEMENT", label: "Ansage vor der Aufzeichnung", help: "Ein = vor jedem aufgezeichneten Gespräch hört die Gegenseite «Das nachfolgende Gespräch wird aus Qualitätsgründen aufgezeichnet». Bei eingehenden Anrufen vor dem Klingeln, bei ausgehenden nach dem Abheben. Nur ausschalten, wenn alle Beteiligten auf andere Weise informiert sind und eingewilligt haben – sonst ist die Aufnahme nach Art. 179ter StGB strafbar. Ausnahmen nach Art. 179quinquies StGB gelten nur für Hilfs-, Rettungs- und Sicherheitsdienste sowie für Bestellungen, Aufträge und ähnliche Geschäftsvorfälle.", kind: Kind::Select, options: &["true", "false"], default: "true", group: "Gesprächsaufzeichnung" },
     Field { key: "RECORDING_ANNOUNCEMENT_VOICE", label: "Stimme der Ansage", help: "Männlich oder weiblich = mitgelieferte Ansage «Das nachfolgende Gespräch wird aus Qualitätsgründen aufgezeichnet.». Eigene Datei = die unten hochgeladene Ansage (WAV, MP3, M4A, OGG oder FLAC, höchstens 25 MB und 30 Sekunden; wird automatisch umgewandelt). Mit ▶ lässt sich jede Variante anhören. Wirksam nach «Übernehmen».", kind: Kind::Select, options: &["maennlich", "weiblich", "eigene"], default: "maennlich", group: "Gesprächsaufzeichnung" },
     Field { key: "RECORDING_DTMF_KEY", label: "Aufzeichnung per Tastenkombination", help: "Teams-Benutzer können während eines Gesprächs die Aufzeichnung selbst starten: im Wählfeld von Teams * und danach diese Ziffer drücken (z. B. *8). Beide Seiten hören zuerst die Ansage (falls eingeschaltet), danach wird bis zum Gesprächsende aufgezeichnet. Gilt für alle Gespräche über den SBC, nicht nur für «Aufzuzeichnende Nummern». Aus = keine Tastenkombination. Wirksam nach «Übernehmen».", kind: Kind::Select, options: &["", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0"], default: "", group: "Gesprächsaufzeichnung" },
+    Field { key: "RECORDING_DTMF_GROUP", label: "Tastenkombination erlaubt für", help: "Objekt-ID einer Entra-Gruppe (z. B. «SBC Aufzeichnung»). Nur Mitglieder dieser Gruppe können die Aufzeichnung per Tastenkombination starten; die Weboberfläche liest die Mitglieder und ihre Teams-Nummern alle 10 Minuten über Microsoft Graph (Berechtigungen GroupMember.Read.All und TeamsTelephoneNumber.Read.All). Leer = alle Teams-Benutzer. Wirkt ohne «Übernehmen».", kind: Kind::Text, options: &[], default: "", group: "Gesprächsaufzeichnung" },
+    Field { key: "RECORDING_SHAREPOINT_SITE", label: "Ablage in SharePoint", help: "Adresse der SharePoint-Site für die Aufnahmen, z. B. https://firma.sharepoint.com/sites/app-callrecording. Jede Aufnahme kommt mit Metadaten in die Bibliothek «Aufzeichnungen»; der beteiligte Teams-Benutzer erhält Leserecht auf seine Aufnahmen (für die App «Gesprächsaufzeichnungen» in Teams). Die App braucht dafür Sites.Selected mit Vollzugriff auf genau diese Site (scripts/sharepoint-setup.ps1). Hat Vorrang vor RECORDING_UPLOAD_URL. Leer = keine Ablage in SharePoint.", kind: Kind::Text, options: &[], default: "", group: "Gesprächsaufzeichnung" },
     Field { key: "MAX_SESSIONS", label: "Max. Sitzungen", help: "Höchstzahl gleichzeitiger Sitzungen in FreeSWITCH. Ein Gespräch über den SBC belegt zwei Sitzungen (Provider- und Teams-Seite): 50 Sitzungen = 25 gleichzeitige Gespräche. Schützt den Server vor Überlastung.", kind: Kind::Number, options: &[], default: "50", group: "System" },
     Field { key: "LOG_LEVEL", label: "Loglevel", help: "Wie ausführlich FreeSWITCH protokolliert: debug = sehr ausführlich (nur zur Fehlersuche), info = Normalbetrieb, notice/warning/err = nur Wichtiges bzw. Fehler.", kind: Kind::Select, options: &["debug", "info", "notice", "warning", "err"], default: "info", group: "System" },
     Field { key: "TLS_VERIFY_POLICY", label: "TLS-Prüfung Teams", help: "Prüfung der Zertifikate auf der Teams-Seite. out = der SBC prüft das Zertifikat von Microsoft (empfohlen). none schaltet die Prüfung ab und ist nur zur Fehlersuche gedacht.", kind: Kind::Select, options: &["out", "none", "in", "all"], default: "out", group: "System" },
@@ -130,6 +132,35 @@ pub fn validate(key: &str, value: &str) -> Result<(), String> {
                     return Err(format!(
                         "Erlaubte Länder: «{cc}» ist keine Ländervorwahl (1–3 Ziffern, ohne +)"
                     ));
+                }
+            }
+        }
+        "RECORDING_DTMF_GROUP" => {
+            let ok = value.is_empty()
+                || (value.len() == 36
+                    && value.chars().enumerate().all(|(i, c)| {
+                        if [8, 13, 18, 23].contains(&i) {
+                            c == '-'
+                        } else {
+                            c.is_ascii_hexdigit()
+                        }
+                    }));
+            if !ok {
+                return Err(
+                    "Tastenkombination erlaubt für: Objekt-ID der Gruppe (GUID) angeben".into(),
+                );
+            }
+        }
+        "RECORDING_SHAREPOINT_SITE" => {
+            if !value.is_empty() {
+                let ok = reqwest::Url::parse(value)
+                    .ok()
+                    .filter(|u| u.scheme() == "https")
+                    .filter(|u| u.host_str().is_some_and(|h| h.ends_with(".sharepoint.com")))
+                    .filter(|u| u.path().starts_with("/sites/") || u.path().starts_with("/teams/"))
+                    .is_some();
+                if !ok {
+                    return Err("Ablage in SharePoint: z. B. https://firma.sharepoint.com/sites/app-callrecording".into());
                 }
             }
         }
@@ -279,6 +310,23 @@ mod tests {
         assert!(validate("BLOCKED_PREFIXES", "08").is_err());
         assert!(validate("BLOCKED_PREFIXES", "000").is_err());
         assert!(validate("BLOCKED_PREFIXES", "+0848").is_err());
+        assert!(validate(
+            "RECORDING_DTMF_GROUP",
+            "3f2a6c1e-0000-4000-8000-0000000000aa"
+        )
+        .is_ok());
+        assert!(validate("RECORDING_DTMF_GROUP", "SBC Aufzeichnung").is_err());
+        assert!(validate(
+            "RECORDING_SHAREPOINT_SITE",
+            "https://firma.sharepoint.com/sites/app-callrecording"
+        )
+        .is_ok());
+        assert!(validate(
+            "RECORDING_SHAREPOINT_SITE",
+            "http://firma.sharepoint.com/sites/x"
+        )
+        .is_err());
+        assert!(validate("RECORDING_SHAREPOINT_SITE", "https://evil.example/sites/x").is_err());
         assert!(validate("MAX_CALL_MINUTES", "2000").is_err());
         assert!(validate("RECORDING_NUMBERS", "+41441234560, +41441234561").is_ok());
         assert!(validate("RECORDING_NUMBERS", "0441234560").is_err());

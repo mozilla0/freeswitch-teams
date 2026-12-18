@@ -38,11 +38,18 @@ pub struct Uploader {
     node: String,
     http: reqwest::Client,
     state: Mutex<State>,
+    graph: Arc<crate::graph::Graph>,
+    settings_file: PathBuf,
 }
 
+/// Bibliothek für die Aufnahmen auf der SharePoint-Site
+pub const SHAREPOINT_LIBRARY: &str = "Aufzeichnungen";
+
 impl Uploader {
-    pub fn new(cfg: &Config) -> Arc<Self> {
+    pub fn new(cfg: &Config, graph: Arc<crate::graph::Graph>) -> Arc<Self> {
         Arc::new(Self {
+            graph,
+            settings_file: cfg.settings_file.clone(),
             dir: cfg.recording_dir.clone(),
             url: cfg.recording_upload_url.clone(),
             auth: cfg.recording_upload_auth.clone(),
@@ -60,8 +67,16 @@ impl Uploader {
         })
     }
 
+    /// SharePoint-Site aus den Einstellungen (leer = keine Ablage in SharePoint)
+    fn sharepoint_site(&self) -> Option<String> {
+        crate::settings::effective(&self.settings_file)
+            .get("RECORDING_SHAREPOINT_SITE")
+            .map(|(v, _)| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    }
+
     pub fn spawn(self: &Arc<Self>, cdr: Arc<CdrStore>) {
-        if self.url.is_none() {
+        if self.url.is_none() && self.sharepoint_site().is_none() {
             tracing::info!(
                 "Gesprächsaufzeichnung: kein Upload-Ziel (RECORDING_UPLOAD_URL) – Aufnahmen bleiben höchstens {} Tage lokal",
                 self.local_days
@@ -145,7 +160,9 @@ impl Uploader {
         let pending = self.finished().await.len();
         let st = self.state.lock().await.clone();
         json!({
-            "upload_configured": self.url.is_some(),
+            "upload_configured": self.url.is_some() || self.sharepoint_site().is_some(),
+            "target": if self.sharepoint_site().is_some() { "sharepoint" } else if self.url.is_some() { "url" } else { "" },
+            "directory": self.graph.status().await,
             "pending": pending,
             "last_upload": st.last_upload,
             "last_error": st.last_error,
@@ -164,15 +181,95 @@ impl Uploader {
                 );
                 continue;
             }
-            if self.url.is_none() {
+            if let Some(site) = self.sharepoint_site() {
+                self.upload_sharepoint(&site, &path, cdr).await?;
+            } else if self.url.is_some() {
+                self.upload(&path, cdr).await?;
+            } else {
                 continue;
             }
-            self.upload(&path, cdr).await?;
             fs::remove_file(&path).await.map_err(|e| e.to_string())?;
             let mut st = self.state.lock().await;
             st.last_upload = Some(chrono::Utc::now().timestamp());
             st.last_error = None;
             tracing::info!("Gesprächsaufzeichnung: {} übertragen", file_name(&path));
+        }
+        Ok(())
+    }
+
+    /// Aufnahme in die SharePoint-Bibliothek legen, Metadaten setzen und dem
+    /// beteiligten Teams-Benutzer Leserecht geben.
+    async fn upload_sharepoint(
+        &self,
+        site: &str,
+        path: &Path,
+        cdr: &CdrStore,
+    ) -> Result<(), String> {
+        let size = fs::metadata(path).await.map_err(|e| e.to_string())?.len();
+        if size > MAX_FILE_BYTES {
+            return Err(format!("{} ist zu gross ({size} Bytes)", file_name(path)));
+        }
+        let data = fs::read(path).await.map_err(|e| e.to_string())?;
+        let name = file_name(path);
+        let uuid = uuid_from_name(&name);
+        let call = cdr.find(&uuid).await;
+        let (_, drive) = self.graph.drive(site, SHAREPOINT_LIBRARY).await?;
+        // Ordner pro Monat: «20261218-143012_…» -> 2026/12/
+        let folder = if name.len() >= 6 && name[..6].chars().all(|c| c.is_ascii_digit()) {
+            format!("{}/{}/", &name[..4], &name[4..6])
+        } else {
+            String::new()
+        };
+        let item = self
+            .graph
+            .upload(&drive, &format!("{folder}{name}"), &data)
+            .await?;
+        // Teams-Seite des Gesprächs bestimmt, wer die Aufnahme sehen darf
+        let (teams_number, direction) = match &call {
+            Some(c) if c.direction == "teams-provider" => (c.from.clone(), "Teams → Provider"),
+            Some(c) if c.direction == "provider-teams" => (c.to.clone(), "Provider → Teams"),
+            Some(c) => (c.to.clone(), "Weiterleitung"),
+            None => (String::new(), ""),
+        };
+        let user = if teams_number.is_empty() {
+            None
+        } else {
+            self.graph.user_for_number(&teams_number).await
+        };
+        let mut fields = json!({
+            "GespraechsId": uuid,
+            "Knoten": self.node,
+            "TeamsNummer": teams_number,
+            "Richtung": direction,
+            "TeamsBenutzer": user.as_ref().map(|u| u.upn.clone()).unwrap_or_default(),
+            "TeamsName": user.as_ref().map(|u| u.name.clone()).unwrap_or_default(),
+        });
+        if let Some(c) = &call {
+            fields["Von"] = json!(c.from);
+            fields["Nach"] = json!(c.to);
+            fields["Dauer"] = json!(c.billsec);
+            if let Some(t) = chrono::DateTime::from_timestamp(c.start, 0) {
+                fields["Beginn"] = json!(t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+            }
+        }
+        let mut problems = Vec::new();
+        if let Err(e) = self.graph.set_fields(&drive, &item, &fields).await {
+            problems.push(format!("Metadaten: {e}"));
+        }
+        match &user {
+            Some(u) => {
+                if let Err(e) = self.graph.grant_read(&drive, &item, u).await {
+                    problems.push(format!("Berechtigung für {}: {e}", u.upn));
+                }
+            }
+            None => problems.push(format!(
+                "kein Teams-Benutzer zur Nummer «{teams_number}» gefunden – nur Admins sehen die Aufnahme"
+            )),
+        }
+        if !problems.is_empty() {
+            let msg = format!("{name}: {}", problems.join("; "));
+            tracing::warn!("Gesprächsaufzeichnung: {msg}");
+            self.state.lock().await.last_error = Some(msg);
         }
         Ok(())
     }

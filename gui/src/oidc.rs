@@ -160,6 +160,8 @@ struct AssertionClaims<'a> {
 struct TokenResponse {
     id_token: Option<String>,
     access_token: Option<String>,
+    #[serde(default)]
+    expires_in: Option<i64>,
     error: Option<String>,
     error_description: Option<String>,
 }
@@ -312,6 +314,44 @@ impl Entra {
             exp: now + 300,
         };
         jsonwebtoken::encode(&header, &claims, &self.key).map_err(|e| e.to_string())
+    }
+
+    /// App-Token für Microsoft Graph (Client Credentials mit Zertifikat).
+    /// Liefert Token und Ablauf (Unix-Sekunden).
+    pub async fn app_token(&self) -> Result<(String, i64), String> {
+        let assertion = self.client_assertion()?;
+        let res = self
+            .http
+            .post(self.token_url())
+            .form(&[
+                ("grant_type", "client_credentials"),
+                ("client_id", self.client_id.as_str()),
+                ("scope", "https://graph.microsoft.com/.default"),
+                (
+                    "client_assertion_type",
+                    "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+                ),
+                ("client_assertion", assertion.as_str()),
+            ])
+            .send()
+            .await
+            .map_err(|e| format!("Entra ID nicht erreichbar: {e}"))?;
+        let body: TokenResponse = res
+            .json()
+            .await
+            .map_err(|e| format!("Ungültige Antwort von Entra ID: {e}"))?;
+        if let Some(err) = body.error {
+            let desc = body.error_description.unwrap_or_default();
+            return Err(format!(
+                "Entra ID: {err} {}",
+                desc.lines().next().unwrap_or("")
+            ));
+        }
+        let token = body
+            .access_token
+            .ok_or("Entra ID hat kein Token geliefert")?;
+        let exp = chrono::Utc::now().timestamp() + body.expires_in.unwrap_or(3600);
+        Ok((token, exp))
     }
 
     /// Tauscht den Code gegen Tokens und prüft sie vollständig.

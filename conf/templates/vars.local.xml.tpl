@@ -22,6 +22,7 @@
   <X-PRE-PROCESS cmd="set" data="recording_regex=${RECORDING_REGEX}"/>
   <X-PRE-PROCESS cmd="set" data="recording_announcement=${RECORDING_ANNOUNCEMENT}"/>
   <X-PRE-PROCESS cmd="set" data="recording_dtmf_key=${RECORDING_DTMF_KEY}"/>
+  <X-PRE-PROCESS cmd="set" data="recording_dtmf_numbers=${RECORDING_DTMF_NUMBERS}"/>
   <X-PRE-PROCESS cmd="set" data="recording_announcement_file=${RECORDING_ANNOUNCEMENT_FILE}"/>
   <X-PRE-PROCESS cmd="set" data="recordings_dir=/var/lib/freeswitch-teams/recordings"/>
   <X-PRE-PROCESS cmd="set" data="provider_hold_music=${PROVIDER_HOLD_MUSIC}"/>

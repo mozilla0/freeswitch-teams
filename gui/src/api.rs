@@ -34,7 +34,7 @@ pub struct AppState {
     pub recorder: Arc<crate::recorder::Uploader>,
     pub media: Arc<crate::media::MediaMonitor>,
     pub cluster: Option<Arc<crate::cluster::Cluster>>,
-    pub entra: Entra,
+    pub entra: Arc<Entra>,
     /// Laufzeit von FreeSWITCH (Sekunden) beim Anfordern eines Neustarts «elegant».
     /// FreeSWITCH meldet einen vorgemerkten Neustart nicht selbst, darum merkt sich die GUI ihn.
     pub shutdown_requested: Mutex<Option<u64>>,

@@ -2,7 +2,16 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
-## [0.13.0] – 2026-12-18
+## [0.14.0] – 2026-12-18
+
+### Neu
+
+- Aufzeichnung per Tastenkombination nur für Mitglieder einer Entra-Gruppe («Tastenkombination erlaubt für»). Die Weboberfläche liest Mitglieder und Teams-Nummern alle 10 Minuten über Microsoft Graph (mit Zertifikat) und gibt FreeSWITCH die erlaubten Nummern ohne Neustart weiter
+- Ablage der Aufnahmen in SharePoint («Ablage in SharePoint»): Upload per Graph in die Bibliothek «Aufzeichnungen» mit Metadaten; der beteiligte Teams-Benutzer erhält Leserecht auf seine Aufnahme
+- `scripts/sharepoint-setup.ps1` richtet Site, Bibliothek, Spalten, Berechtigungen und den Zugriff der App (Sites.Selected) ein
+- Übersicht: Aufzeichnungsziel (SharePoint oder Webhook) und Fehler von Microsoft Graph
+
+ – 2026-12-18
 
 ### Neu
 

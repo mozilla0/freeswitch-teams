@@ -363,6 +363,16 @@ Jede Variante lässt sich in den Einstellungen anhören. Die Wahl gilt nach «Ü
 
 **Aufzeichnung per Tastenkombination:** Unter «Aufzeichnung per Tastenkombination» eine Ziffer wählen (z. B. 8). Dann können Teams-Benutzer während eines Gesprächs im Wählfeld von Teams `*8` drücken: Beide Seiten hören die Ansage, danach wird bis zum Gesprächsende aufgezeichnet. Das gilt für alle Gespräche über den SBC, nicht nur für die «Aufzuzeichnenden Nummern». Ein zweites `*8` ändert nichts. Für ein späteres Stoppen gibt es keine Taste.
 
+**Wer darf per Taste aufzeichnen?** Unter «Tastenkombination erlaubt für» die Objekt-ID einer Entra-Gruppe eintragen (z. B. «SBC Aufzeichnung»). Die Weboberfläche liest alle 10 Minuten über Microsoft Graph die Mitglieder und ihre Teams-Nummern; nur bei Gesprächen dieser Nummern reagiert der SBC auf die Taste. Ohne Gruppe dürfen alle. Benötigte Anwendungsberechtigungen der App-Registrierung (mit Administratorzustimmung, Anmeldung weiterhin per Zertifikat): `GroupMember.Read.All`, `TeamsTelephoneNumber.Read.All`.
+
+**Ablage in SharePoint:** Statt an einen Webhook kann der SBC die Aufnahmen direkt in eine SharePoint-Bibliothek legen:
+
+1. `scripts/sharepoint-setup.ps1` ausführen (PowerShell 7, PnP.PowerShell). Es legt die Site (Standard `/sites/app-callrecording`) und die Bibliothek «Aufzeichnungen» mit Spalten an, beschränkt die Bibliothek auf die Site-Besitzer und gibt der App des SBC Vollzugriff auf genau diese Site (`Sites.Selected`).
+2. In der App-Registrierung die Anwendungsberechtigungen `Sites.Selected`, `TeamsTelephoneNumber.Read.All` und `User.Read.All` hinzufügen und zustimmen.
+3. In der Weboberfläche «Ablage in SharePoint» auf die Site-Adresse setzen.
+
+Jede Aufnahme landet unter `Aufzeichnungen/JJJJ/MM/` mit Beginn, Richtung, Nummern, Dauer und Teams-Benutzer. Der beteiligte Teams-Benutzer erhält Leserecht auf seine Aufnahmen (ohne Einladungsmail); Site-Besitzer sehen alle. Die Löschfrist lässt sich mit einer Aufbewahrungsrichtlinie auf der Site steuern.
+
 **Anhören:** Im Anrufverlauf zeigen die Details eines aufgezeichneten Gesprächs einen Player, solange die Aufnahme noch auf dem SBC liegt (also bis zum Upload bzw. höchstens `RECORDING_LOCAL_DAYS`). Nur `SBC.Admin` kann Aufnahmen anhören; jeder Zugriff steht mit Benutzer und Gesprächs-UUID im Log.
 
 Die Übersicht zeigt Admins den Stand (Upload-Ziel, noch nicht übertragene Aufnahmen, letzter Fehler); im Verlauf sind aufgezeichnete Gespräche markiert. Teams-interne Gespräche und Gespräche anderer Nummern erfasst der SBC nicht. Für eine umfassende Aufzeichnung in Teams sind zertifizierte Compliance-Recording-Lösungen gedacht.

@@ -210,6 +210,13 @@ render_config() {
   # Tastenkombination * + Ziffer zum Starten der Aufzeichnung aus Teams (leer = aus)
   export RECORDING_DTMF_KEY="${RECORDING_DTMF_KEY:-}"
   case "$RECORDING_DTMF_KEY" in ''|[0-9]) ;; *) fail "RECORDING_DTMF_KEY muss leer oder eine Ziffer 0–9 sein" ;; esac
+  # Wer die Taste nutzen darf: von der Weboberfläche aus der Entra-Gruppe erzeugt (sonst alle)
+  RECORDING_DTMF_NUMBERS='.*'
+  if [ -r /var/lib/freeswitch-teams/recording-dtmf-numbers ]; then
+    RECORDING_DTMF_NUMBERS=$(head -c 20000 /var/lib/freeswitch-teams/recording-dtmf-numbers)
+    case "$RECORDING_DTMF_NUMBERS" in *[!0-9a-z\\\^\$\(\)\?\:\|\+\!\.\*]*) RECORDING_DTMF_NUMBERS='(?!)' ;; esac
+  fi
+  export RECORDING_DTMF_NUMBERS
   # Stimme der Ansage: mitgeliefert (männlich/weiblich) oder eigene Datei.
   # Eigene Datei: in der Weboberfläche hochgeladen, sonst sounds/aufzeichnung.wav im Repo-Verzeichnis.
   case "$RECORDING_ANNOUNCEMENT_VOICE" in
@@ -277,7 +284,7 @@ render_config() {
         ${TLS_VERIFY_POLICY} ${LOG_LEVEL} ${MAX_SESSIONS} ${X_ESL_PASSWORD} ${PROVIDER_ACL_DEFAULT}
         ${PROVIDER_ACL_NODES} ${BLOCK_PREMIUM} ${INTL_DENY_REGEX} ${BLOCKED_PREFIX_REGEX}
         ${MAX_CALLS_PER_USER} ${MAX_OUTBOUND_CALLS} ${MAX_CALL_SECONDS}
-        ${RECORDING_REGEX} ${RECORDING_ANNOUNCEMENT} ${RECORDING_DTMF_KEY} ${RECORDING_ANNOUNCEMENT_FILE} ${PROVIDER_HOLD_MUSIC}'
+        ${RECORDING_REGEX} ${RECORDING_ANNOUNCEMENT} ${RECORDING_DTMF_KEY} ${RECORDING_DTMF_NUMBERS} ${RECORDING_ANNOUNCEMENT_FILE} ${PROVIDER_HOLD_MUSIC}'
 
   umask 027
   for tpl in "$TPL_DIR"/*.tpl; do

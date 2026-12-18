@@ -260,11 +260,12 @@ function renderRecording(r) {
   const show = isAdmin() && r && (r.active || r.pending > 0);
   $("#recording-card").hidden = !show;
   if (!show) return;
-  $("#rec-target").replaceChildren(r.upload_configured ? pill("eingerichtet", "ok")
+  $("#rec-target").replaceChildren(r.upload_configured ? pill(r.target === "sharepoint" ? "SharePoint" : "Webhook", "ok")
     : pill(`fehlt – Aufnahmen bleiben ${r.local_days} Tage lokal`, "bad"));
   $("#rec-pending").textContent = numCH(r.pending);
   $("#rec-last").textContent = r.last_upload ? `${dateCH(new Date(r.last_upload * 1000))} ${timeCH(new Date(r.last_upload * 1000))}` : "–";
-  $("#rec-error").textContent = r.last_error || "–";
+  const d = r.directory || {};
+  $("#rec-error").textContent = [r.last_error, d.error && `Microsoft Graph: ${d.error}`].filter(Boolean).join(" · ") || "–";
 }
 
 async function refreshStatus() {

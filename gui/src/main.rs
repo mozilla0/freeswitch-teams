@@ -10,6 +10,7 @@ mod cdr;
 mod cluster;
 mod config;
 mod esl;
+mod graph;
 mod logs;
 mod media;
 mod oidc;
@@ -113,7 +114,7 @@ async fn main() {
     };
 
     let entra = match load_entra(&cfg) {
-        Ok(e) => e,
+        Ok(e) => Arc::new(e),
         Err(e) => {
             eprintln!("FEHLER: {e}");
             std::process::exit(1);
@@ -141,7 +142,10 @@ async fn main() {
     let cdr = cdr::CdrStore::new(&cfg);
     cdr.spawn(cfg.clone(), media.clone());
 
-    let recorder = recorder::Uploader::new(&cfg);
+    let graph = graph::Graph::new(entra.clone());
+    graph::spawn_directory(graph.clone(), cfg.clone());
+
+    let recorder = recorder::Uploader::new(&cfg, graph.clone());
     recorder.spawn(cdr.clone());
 
     let bind = cfg.bind;

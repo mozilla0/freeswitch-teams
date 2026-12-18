@@ -117,6 +117,8 @@
       Teams-Seite, weil dort die Töne ankommen.
     -->
     <extension name="record-key" continue="true">
+      <!-- Nur für erlaubte Teams-Nummern (Entra-Gruppe, von der Weboberfläche gesetzt) -->
+      <condition field="${regex(m:~${teams_dest}~${recording_dtmf_numbers})}" expression="^true$"/>
       <condition field="${recording_dtmf_key}" expression="^(\d)$">
         <action application="set" data="bridge_pre_execute_bleg_app=bind_meta_app"/>
         <action application="set" data="bridge_pre_execute_bleg_data=$1 a s execute_extension::record-manual-b XML sbc-features"/>
@@ -330,6 +332,7 @@
 
     <!-- Aufzeichnung per Tastenkombination: hier ist Teams die A-Seite -->
     <extension name="record-key" continue="true">
+      <condition field="${regex(m:~${caller_id_number}~${recording_dtmf_numbers})}" expression="^true$"/>
       <condition field="${recording_dtmf_key}" expression="^(\d)$">
         <action application="bind_meta_app" data="$1 a s execute_extension::record-manual-a XML sbc-features"/>
       </condition>
