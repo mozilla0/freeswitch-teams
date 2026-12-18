@@ -1,0 +1,12 @@
+<configuration name="acl.conf" description="Netzwerk-ACLs">
+  <network-lists>
+    <!-- Microsoft Teams Direct Routing (SIP-Proxys) -->
+    <list name="msteams" default="deny">
+      <node type="allow" cidr="52.112.0.0/14"/>
+      <node type="allow" cidr="52.122.0.0/15"/>
+    </list>
+
+    <!-- peoplefone, aus PF_ALLOWED_CIDRS erzeugt -->
+    <X-PRE-PROCESS cmd="include" data="/var/lib/freeswitch/generated/acl-peoplefone.xml"/>
+  </network-lists>
+</configuration>

@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<!--
+  FreeSWITCH als SBC zwischen Microsoft Teams Direct Routing und peoplefone.
+  Werte aus der .env landen über fs-prepare.sh in /var/lib/freeswitch/generated.
+-->
+<document type="freeswitch/xml">
+  <X-PRE-PROCESS cmd="include" data="vars.xml"/>
+
+  <section name="configuration" description="Konfiguration">
+    <X-PRE-PROCESS cmd="include" data="autoload_configs/*.xml"/>
+  </section>
+
+  <section name="dialplan" description="XML-Dialplan">
+    <X-PRE-PROCESS cmd="include" data="dialplan/*.xml"/>
+  </section>
+
+  <!-- Keine Benutzer: der SBC nimmt keine Registrierungen an -->
+  <section name="directory" description="Benutzerverzeichnis">
+    <domain name="$${sbc_fqdn}">
+      <params/>
+      <groups/>
+    </domain>
+  </section>
+</document>

@@ -1,0 +1,17 @@
+<configuration name="switch.conf" description="Kerneinstellungen">
+  <cli-keybindings/>
+  <default-ptimes/>
+  <settings>
+    <param name="colorize-console" value="false"/>
+    <param name="dialplan-timestamps" value="false"/>
+    <param name="max-db-handles" value="50"/>
+    <param name="db-handle-timeout" value="10"/>
+    <param name="max-sessions" value="$${max_sessions}"/>
+    <param name="sessions-per-second" value="30"/>
+    <param name="loglevel" value="$${log_level}"/>
+    <param name="dump-cores" value="no"/>
+    <param name="rtp-start-port" value="$${rtp_start_port}"/>
+    <param name="rtp-end-port" value="$${rtp_end_port}"/>
+    <param name="rtp-enable-zrtp" value="false"/>
+  </settings>
+</configuration>

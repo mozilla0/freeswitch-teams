@@ -1,0 +1,64 @@
+<!--
+  Profil «peoplefone»: SIP-Trunk mit Registrierung
+  - Gateway-Daten (Benutzer, Passwort, Server) kommen aus der .env
+  - Medien unverschlüsselt (RTP), SIP wahlweise über UDP, TCP oder TLS
+  - eingehend nur von den Netzen in PF_ALLOWED_CIDRS (ACL «peoplefone»)
+-->
+<profile name="peoplefone">
+  <aliases/>
+
+  <gateways>
+    <X-PRE-PROCESS cmd="include" data="/var/lib/freeswitch/generated/peoplefone-gateway.xml"/>
+  </gateways>
+
+  <domains/>
+
+  <settings>
+    <param name="context" value="from-peoplefone"/>
+    <param name="dialplan" value="XML"/>
+    <param name="user-agent-string" value="$${user_agent}"/>
+    <param name="debug" value="0"/>
+    <param name="sip-trace" value="no"/>
+    <param name="sip-capture" value="no"/>
+
+    <!-- Adressen -->
+    <param name="sip-ip" value="$${local_ip}"/>
+    <param name="rtp-ip" value="$${local_ip}"/>
+    <param name="ext-sip-ip" value="$${public_ip}"/>
+    <param name="ext-rtp-ip" value="$${public_ip}"/>
+    <param name="local-network-acl" value="localnet.auto"/>
+    <param name="sip-port" value="$${pf_sip_port}"/>
+
+    <!-- TLS, falls PF_TRANSPORT=tls -->
+    <param name="tls" value="true"/>
+    <param name="tls-sip-port" value="$${pf_tls_port}"/>
+    <param name="tls-cert-dir" value="$${tls_dir}"/>
+    <param name="tls-version" value="tlsv1.2,tlsv1.3"/>
+    <param name="tls-verify-policy" value="none"/>
+
+    <!-- Zugriff: Anrufe vom Provider ohne Challenge, aber nur aus erlaubten Netzen -->
+    <param name="apply-inbound-acl" value="peoplefone"/>
+    <param name="auth-calls" value="false"/>
+    <param name="disable-register" value="true"/>
+    <param name="accept-blind-reg" value="false"/>
+    <param name="accept-blind-auth" value="false"/>
+    <param name="manage-presence" value="false"/>
+
+    <!-- Medien -->
+    <param name="inbound-codec-prefs" value="$${pf_codecs}"/>
+    <param name="outbound-codec-prefs" value="$${pf_codecs}"/>
+    <param name="inbound-codec-negotiation" value="generous"/>
+    <param name="inbound-late-negotiation" value="true"/>
+    <param name="rtp-timer-name" value="soft"/>
+    <param name="dtmf-type" value="rfc2833"/>
+    <param name="rfc2833-pt" value="101"/>
+    <param name="liberal-dtmf" value="true"/>
+    <param name="hold-music" value="$${hold_music}"/>
+
+    <!-- Sitzungen -->
+    <param name="enable-timer" value="false"/>
+    <param name="enable-100rel" value="false"/>
+    <param name="disable-transfer" value="true"/>
+    <param name="nonce-ttl" value="60"/>
+  </settings>
+</profile>

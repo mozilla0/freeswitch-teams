@@ -1,0 +1,16 @@
+<include>
+  <!-- Aus der .env erzeugt (fs-prepare.sh) -->
+  <X-PRE-PROCESS cmd="include" data="/var/lib/freeswitch/generated/vars.local.xml"/>
+
+  <!-- Feste Werte -->
+  <X-PRE-PROCESS cmd="set" data="tls_dir=/var/lib/freeswitch/tls"/>
+  <X-PRE-PROCESS cmd="set" data="srtp_suite=AES_CM_128_HMAC_SHA1_80"/>
+
+  <!-- Codecs: PCMA zuerst, damit beide Seiten ohne Transcoding auskommen -->
+  <X-PRE-PROCESS cmd="set" data="teams_codecs=PCMA,PCMU,G722"/>
+  <X-PRE-PROCESS cmd="set" data="pf_codecs=PCMA,PCMU,G722"/>
+
+  <X-PRE-PROCESS cmd="set" data="user_agent=FreeSWITCH-Teams-SBC"/>
+  <X-PRE-PROCESS cmd="set" data="default_password=sbc-hat-keine-benutzer"/>
+  <X-PRE-PROCESS cmd="set" data="hold_music=silence"/>
+</include>

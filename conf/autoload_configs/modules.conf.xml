@@ -1,0 +1,22 @@
+<configuration name="modules.conf" description="Module">
+  <modules>
+    <!-- Logging (Konsole = stdout, sichtbar mit "docker compose logs") -->
+    <load module="mod_console"/>
+    <!-- Steuerung (fs_cli, nur 127.0.0.1) -->
+    <load module="mod_event_socket"/>
+    <!-- SIP -->
+    <load module="mod_sofia"/>
+    <load module="mod_loopback"/>
+    <!-- Anwendungen -->
+    <load module="mod_commands"/>
+    <load module="mod_dptools"/>
+    <load module="mod_expr"/>
+    <load module="mod_hash"/>
+    <!-- Dialplan -->
+    <load module="mod_dialplan_xml"/>
+    <!-- Codecs (G.722) und Töne -->
+    <load module="mod_spandsp"/>
+    <load module="mod_native_file"/>
+    <load module="mod_tone_stream"/>
+  </modules>
+</configuration>

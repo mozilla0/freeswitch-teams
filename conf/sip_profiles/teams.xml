@@ -1,0 +1,108 @@
+<!--
+  Profil «teams»: Verbindung zu Microsoft Teams Direct Routing
+  - nur SIP über TLS (Port teams_tls_port, Standard 5061), Medien nur SRTP (SDES)
+  - im Contact-Header muss der FQDN des SBC stehen, nicht die IP (ext-sip-ip / contact-host)
+  - eingehend nur von den Microsoft-Netzen (ACL «msteams»)
+-->
+<profile name="teams">
+  <aliases/>
+
+  <gateways>
+    <!-- Microsoft verlangt alle drei Ziele; sip.pstnhub zuerst -->
+    <gateway name="msteams1">
+      <param name="proxy" value="sip.pstnhub.microsoft.com:5061"/>
+      <param name="register" value="false"/>
+      <param name="register-transport" value="tls"/>
+      <param name="from-domain" value="$${sbc_fqdn}"/>
+      <param name="contact-host" value="$${sbc_fqdn}"/>
+      <param name="contact-in-ping" value="true"/>
+      <param name="caller-id-in-from" value="true"/>
+      <param name="ping" value="30"/>
+      <param name="ping-max" value="3"/>
+      <param name="ping-min" value="1"/>
+    </gateway>
+    <gateway name="msteams2">
+      <param name="proxy" value="sip2.pstnhub.microsoft.com:5061"/>
+      <param name="register" value="false"/>
+      <param name="register-transport" value="tls"/>
+      <param name="from-domain" value="$${sbc_fqdn}"/>
+      <param name="contact-host" value="$${sbc_fqdn}"/>
+      <param name="contact-in-ping" value="true"/>
+      <param name="caller-id-in-from" value="true"/>
+      <param name="ping" value="30"/>
+      <param name="ping-max" value="3"/>
+      <param name="ping-min" value="1"/>
+    </gateway>
+    <gateway name="msteams3">
+      <param name="proxy" value="sip3.pstnhub.microsoft.com:5061"/>
+      <param name="register" value="false"/>
+      <param name="register-transport" value="tls"/>
+      <param name="from-domain" value="$${sbc_fqdn}"/>
+      <param name="contact-host" value="$${sbc_fqdn}"/>
+      <param name="contact-in-ping" value="true"/>
+      <param name="caller-id-in-from" value="true"/>
+      <param name="ping" value="30"/>
+      <param name="ping-max" value="3"/>
+      <param name="ping-min" value="1"/>
+    </gateway>
+  </gateways>
+
+  <domains/>
+
+  <settings>
+    <param name="context" value="from-teams"/>
+    <param name="dialplan" value="XML"/>
+    <param name="user-agent-string" value="$${user_agent}"/>
+    <param name="debug" value="0"/>
+    <param name="sip-trace" value="no"/>
+    <param name="sip-capture" value="no"/>
+
+    <!-- Adressen -->
+    <param name="sip-ip" value="$${local_ip}"/>
+    <param name="rtp-ip" value="$${local_ip}"/>
+    <param name="ext-sip-ip" value="$${sbc_fqdn}"/>
+    <param name="ext-rtp-ip" value="$${public_ip}"/>
+    <param name="local-network-acl" value="localnet.auto"/>
+    <!-- UDP/TCP-Port wird wegen tls-only nicht geöffnet, muss aber gesetzt sein -->
+    <param name="sip-port" value="5062"/>
+
+    <!-- TLS -->
+    <param name="tls" value="true"/>
+    <param name="tls-only" value="true"/>
+    <param name="tls-bind-params" value="transport=tls"/>
+    <param name="tls-sip-port" value="$${teams_tls_port}"/>
+    <param name="tls-cert-dir" value="$${tls_dir}"/>
+    <param name="tls-version" value="tlsv1.2,tlsv1.3"/>
+    <param name="tls-verify-policy" value="$${tls_verify_policy}"/>
+    <param name="tls-verify-date" value="true"/>
+    <param name="tls-timeout" value="300"/>
+
+    <!-- Zugriff: nur Microsoft-Netze, keine Registrierungen -->
+    <param name="apply-inbound-acl" value="msteams"/>
+    <param name="auth-calls" value="true"/>
+    <param name="disable-register" value="true"/>
+    <param name="accept-blind-reg" value="false"/>
+    <param name="accept-blind-auth" value="false"/>
+    <param name="manage-presence" value="false"/>
+
+    <!-- Medien -->
+    <param name="inbound-codec-prefs" value="$${teams_codecs}"/>
+    <param name="outbound-codec-prefs" value="$${teams_codecs}"/>
+    <param name="inbound-codec-negotiation" value="generous"/>
+    <param name="inbound-late-negotiation" value="true"/>
+    <param name="rtp-timer-name" value="soft"/>
+    <param name="rtcp-audio-interval-msec" value="5000"/>
+    <param name="dtmf-type" value="rfc2833"/>
+    <param name="rfc2833-pt" value="101"/>
+    <param name="liberal-dtmf" value="true"/>
+    <param name="hold-music" value="$${hold_music}"/>
+
+    <!-- Sitzungen -->
+    <param name="enable-timer" value="true"/>
+    <param name="session-timeout" value="1800"/>
+    <param name="minimum-session-expires" value="90"/>
+    <param name="enable-100rel" value="false"/>
+    <param name="disable-transfer" value="false"/>
+    <param name="nonce-ttl" value="60"/>
+  </settings>
+</profile>

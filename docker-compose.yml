@@ -1,0 +1,33 @@
+services:
+  freeswitch:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: freeswitch-teams:latest
+    container_name: freeswitch-teams
+    # Host-Netz: SIP und tausend RTP-Ports ohne Docker-NAT (sonst stimmt das SDP nicht)
+    network_mode: host
+    restart: unless-stopped
+    # Erlaubt FreeSWITCH, seine Threads höher zu priorisieren (besseres Audio unter Last)
+    cap_add:
+      - SYS_NICE
+    env_file: .env
+    volumes:
+      # Konfiguration aus dem Repo – Änderungen brauchen nur einen Neustart, kein Rebuild
+      - ./conf:/etc/freeswitch:ro
+      # Zertifikate (z. B. certbot); ganzes Verzeichnis wegen der Symlinks in live/
+      - ${TLS_HOST_DIR:-/etc/letsencrypt}:${TLS_HOST_DIR:-/etc/letsencrypt}:ro
+      - freeswitch-data:/var/lib/freeswitch/db
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+volumes:
+  freeswitch-data:
