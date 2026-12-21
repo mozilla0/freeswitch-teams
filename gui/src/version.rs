@@ -95,6 +95,54 @@ mod tests {
         );
     }
 
+    /// Jede Zeile, die wie ein Versionskopf aussieht («… – JJJJ-MM-TT»), muss
+    /// mit «## [x.y.z]» beginnen. Fehlt der Kopf, verschwindet die Version auf
+    /// der Seite «Version» und ihre Punkte landen bei der Version darüber.
+    #[test]
+    fn every_release_has_header() {
+        for (nr, line) in CHANGELOG.lines().enumerate() {
+            let line = line.trim_end();
+            let Some((_, date)) = line.rsplit_once(" – ") else {
+                continue;
+            };
+            let is_date = date.len() == 10
+                && date.chars().enumerate().all(|(i, c)| {
+                    if i == 4 || i == 7 {
+                        c == '-'
+                    } else {
+                        c.is_ascii_digit()
+                    }
+                });
+            if is_date {
+                assert!(
+                    line.starts_with("## ["),
+                    "CHANGELOG.md Zeile {}: Versionskopf «## [x.y.z]» fehlt: «{}»",
+                    nr + 1,
+                    line
+                );
+            }
+        }
+    }
+
+    /// Versionen absteigend und ohne Doppel, damit kein Kopf verrutscht.
+    #[test]
+    fn releases_strictly_descending() {
+        let num = |v: &str| -> Vec<u64> {
+            v.split('.')
+                .map(|p| p.parse().expect("Version x.y.z erwartet"))
+                .collect()
+        };
+        let releases = parse(CHANGELOG);
+        for pair in releases.windows(2) {
+            assert!(
+                num(&pair[0].version) > num(&pair[1].version),
+                "CHANGELOG.md: {} steht vor {}, muss aber grösser sein",
+                pair[0].version,
+                pair[1].version
+            );
+        }
+    }
+
     #[test]
     fn parses_sections() {
         let text = "# Changelog\n\n## [1.2.0] – 2026-12-18\n\n### Neu\n\n- Eins\n- Zwei\n  mit Fortsetzung\n\n### Behoben\n\n- Drei\n\n## [1.1.0] – 2026-12-01\n\n### Neu\n\n- Alt\n";

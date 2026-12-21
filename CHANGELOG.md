@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.15.1] – 2026-12-21
+
+### Behoben
+
+- Seite «Version»: Die Versionen 0.13.0, 0.12.1 und 0.11.0 fehlten, weil ihre Köpfe im Changelog verloren gegangen waren; ihre Änderungen erschienen bei der Version darüber. Ein Test prüft neu jeden Versionskopf
+
 ## [0.15.0] – 2026-12-18
 
 ### Neu
@@ -23,7 +29,7 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog]
 - `scripts/sharepoint-setup.ps1` richtet Site, Bibliothek, Spalten, Berechtigungen und den Zugriff der App (Sites.Selected) ein
 - Übersicht: Aufzeichnungsziel (SharePoint oder Webhook) und Fehler von Microsoft Graph
 
- – 2026-12-18
+## [0.13.0] – 2026-12-18
 
 ### Neu
 
@@ -36,7 +42,7 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog]
 
 - Anrufverlauf: Einträge werden sofort vollständig in die Datei geschrieben (bisher konnte ein Eintrag kurz fehlen, wenn der Verlauf direkt nach dem Gespräch abgefragt wurde)
 
- – 2026-12-18
+## [0.12.1] – 2026-12-18
 
 ### Behoben
 
@@ -49,7 +55,7 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog]
 - Anrufverlauf mit Details: Ein Klick auf ein Gespräch zeigt pro Seite (Provider und Teams) IP-Adresse, Gegenstelle (User-Agent), Gateway, SIP Call-ID, Codecs, Verschlüsselung, Paketzahlen, verlorene bzw. verspätete Pakete und die Sprachqualität (MOS), dazu Zeit bis zur Annahme und wer aufgelegt hat
 - Anrufverlauf als CSV exportieren (für Excel: Semikolon, UTF-8)
 
- – 2026-12-18
+## [0.11.0] – 2026-12-18
 
 ### Neu
 
