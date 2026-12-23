@@ -1,6 +1,6 @@
 [package]
 name = "sbc-gui"
-version = "0.16.1"
+version = "0.16.2"
 edition = "2021"
 description = "Weboberfläche für den FreeSWITCH-Teams-SBC"
 license = "AGPL-3.0-only"

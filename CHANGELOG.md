@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.16.2] – 2026-12-23
+
+### Behoben
+
+- `deploy/ops.sh audit`: Die SSH-Prüfung meldete Passwort-Anmeldung, wenn `sshd -T` nicht lief (z. B. bei Socket-Aktivierung ohne offene Sitzung). Neu liest sie dann die Konfigurationsdateien in derselben Reihenfolge wie sshd
+
 ## [0.16.1] – 2026-12-23
 
 ### Behoben

@@ -150,16 +150,37 @@ cmd_audit() {
     else warn "Firewall-Tabelle fehlt (sudo scripts/firewall.sh)"; fi
     if [ -f /etc/nftables.d/freeswitch-teams.nft ]; then ok "Firewall bleibt nach Neustart erhalten"
     else warn "Firewall nicht dauerhaft (siehe Ausgabe von scripts/firewall.sh)"; fi
-    if command -v sshd >/dev/null 2>&1; then
-      if sshd -T 2>/dev/null | grep -qi '^passwordauthentication no'; then ok "SSH nur mit Schlüssel"
-      else warn "SSH erlaubt Passwörter (PasswordAuthentication no setzen)"; fi
-      if sshd -T 2>/dev/null | grep -Eqi '^permitrootlogin (yes)$'; then warn "SSH erlaubt root mit Passwort (PermitRootLogin)"; fi
+    ssh_pw="$(ssh_password_auth)"
+    case "$ssh_pw" in
+      no)  ok "SSH nur mit Schlüssel" ;;
+      yes) warn "SSH erlaubt Passwörter (PasswordAuthentication no setzen)" ;;
+      *)   info "SSH-Einstellung nicht lesbar" ;;
+    esac
+    if command -v sshd >/dev/null 2>&1 && sshd -T 2>/dev/null | grep -Eqi '^permitrootlogin yes$'; then
+      warn "SSH erlaubt root mit Passwort (PermitRootLogin)"
     fi
   else
     info "Firewall und SSH nur als root prüfbar"
   fi
   echo
   if [ "$AUDIT_WARN" -eq 0 ]; then echo "Ergebnis: keine Warnungen"; else echo "Ergebnis: $AUDIT_WARN Warnung(en)"; fi
+}
+
+# PasswordAuthentication von sshd: yes, no oder leer (unbekannt).
+# sshd -T scheitert, wenn /run/sshd fehlt (z. B. Socket-Aktivierung ohne offene Sitzung);
+# dann zählt der erste Eintrag in den Konfigurationsdateien, wie bei sshd selbst.
+ssh_password_auth() {
+  local v=""
+  if command -v sshd >/dev/null 2>&1; then
+    v="$(sshd -T 2>/dev/null | awk 'tolower($1)=="passwordauthentication"{print tolower($2); exit}' || true)"
+  fi
+  if [ -z "$v" ]; then
+    v="$(cat /etc/ssh/sshd_config.d/*.conf /etc/ssh/sshd_config 2>/dev/null \
+      | awk 'tolower($1)=="passwordauthentication"{print tolower($2); exit}' || true)"
+    # Ohne Eintrag gilt der Standard von OpenSSH: Passwörter erlaubt
+    if [ -z "$v" ] && [ -r /etc/ssh/sshd_config ]; then v=yes; fi
+  fi
+  printf '%s' "$v"
 }
 
 # Firewall nach einem Update neu laden, wenn sie schon eingerichtet ist (nur als root)
