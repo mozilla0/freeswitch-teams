@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.15.2] – 2026-12-23
+
+### Behoben
+
+- Start ohne Netz: War nach einem Neustart des Servers das Netz noch nicht bereit (z. B. DHCP verzögert), blieben Teams- und Provider-Verbindung unten, bis der Container von Hand neu gestartet wurde. FreeSWITCH startet neu erst, wenn eine Standardroute besteht und DNS funktioniert. Dauert das länger als 60 Sekunden (`NETWORK_WAIT_SECONDS`), startet Docker den Container neu
+
 ## [0.15.1] – 2026-12-21
 
 ### Behoben

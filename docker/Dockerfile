@@ -93,7 +93,8 @@ COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY docker/fs-prepare.sh /usr/local/bin/fs-prepare.sh
 COPY docker/reload-tls.sh /usr/local/bin/reload-tls.sh
 COPY docker/healthcheck.sh /usr/local/bin/healthcheck.sh
-RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/fs-prepare.sh /usr/local/bin/reload-tls.sh /usr/local/bin/healthcheck.sh
+COPY docker/wait-network.sh /usr/local/bin/wait-network.sh
+RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/fs-prepare.sh /usr/local/bin/reload-tls.sh /usr/local/bin/healthcheck.sh /usr/local/bin/wait-network.sh
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 CMD ["/usr/local/bin/healthcheck.sh"]
 

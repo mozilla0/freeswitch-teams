@@ -589,6 +589,7 @@ FreeSWITCH wird mit einem kleinen Patch gebaut (`docker/patches/`): Leitet Teams
 | Reverse Proxy: «Gateway Timeout» | Proxy erreicht `GUI_BIND` nicht: Bind-Adresse prüfen (`ss -lntp \| grep 8088`), bei `ufw` Docker-Netze freigeben |
 | Reverse Proxy: «404 page not found» | Für den Namen gibt es keine HTTPS-Route; bei Pangolin «TLS aktivieren» der Ressource einschalten |
 | FreeSWITCH-Container startet ständig neu | Log: «Zertifikat nicht lesbar» – SIP/TLS-Zertifikat fehlt oder Pfade in der `.env` falsch (Abschnitt «Zertifikat») |
+| Log: «Warte auf Netz» bzw. «Netz … nicht bereit» | Der Server hat noch keine Standardroute oder DNS löst `sip.pstnhub.microsoft.com` bzw. `SBC_FQDN` nicht auf. Der Container versucht es selbst weiter; bleibt es dabei, Netz und DNS auf dem Host prüfen. Wartezeit: `NETWORK_WAIT_SECONDS` |
 | Gateway `provider` registriert, Anrufzähler bleibt 0 | INVITE kommt nicht an: Port `PROVIDER_SIP_PORT` in Cloud-Firewall, `ufw` und `PROVIDER_ALLOWED_CIDRS` prüfen |
 | `Grant-CsOnlineVoiceRoutingPolicy`: «not found» | `teams-setup.ps1` noch nicht ausgeführt |
 
@@ -622,6 +623,7 @@ docker/
   fs-prepare.sh       Erzeugt Konfiguration aus .env und Weboberfläche, bereitet TLS auf
   reload-tls.sh       Zertifikatswechsel ohne Gesprächsabbruch
   healthcheck.sh      Docker-Healthcheck
+  wait-network.sh     wartet beim Start auf Netz und DNS
 conf/
   freeswitch.xml, vars.xml
   autoload_configs/   Module, Kern, ACLs, Logging, Event Socket

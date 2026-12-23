@@ -12,6 +12,14 @@ mkdir -p /var/lib/freeswitch/work/storage /var/lib/freeswitch/work/cache /var/li
 chown freeswitch:freeswitch /var/lib/freeswitch/work /var/lib/freeswitch/work/storage /var/lib/freeswitch/work/cache \
       /var/lib/freeswitch/work/recordings /run/freeswitch /var/log/freeswitch
 
+# Erst starten, wenn Netz und DNS bereit sind. Im Hintergrund mit wait, damit
+# «docker stop» auch während des Wartens sofort wirkt.
+/usr/local/bin/wait-network.sh &
+wait_pid=$!
+trap 'kill "$wait_pid" 2>/dev/null || true; exit 143' TERM INT
+wait "$wait_pid"
+trap - TERM INT
+
 /usr/local/bin/fs-prepare.sh all
 
 echo "Starte FreeSWITCH für $SBC_FQDN"
