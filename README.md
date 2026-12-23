@@ -479,7 +479,7 @@ Abgewiesene Anrufe erscheinen im Verlauf mit dem Grund («Gesperrt: Land», «Ge
    Die Graph-Berechtigung `Mail.Send` in der App-Registrierung braucht es dafür nicht; sie würde für alle Postfächer des Tenants gelten und gehört nicht dazu.
 2. In der Weboberfläche unter *Schutz vor Missbrauch* «Absender der Warnungen» (z. B. ein freigegebenes Postfach `sbc@firma.ch`) und «Warnungen per E-Mail an» eintragen.
 
-Mit «Test-Mail senden» unter *Übersicht › Aktionen* lässt sich der Versand sofort prüfen. Eine E-Mail geht beim Eintreten einer Warnung raus, danach höchstens eine pro Stunde, solange sie anhält.
+Mit «Test-Mail senden» unter «Absender der Warnungen» lässt sich der Versand sofort prüfen. Eine E-Mail geht beim Eintreten einer Warnung raus, danach höchstens eine pro Stunde, solange sie anhält.
 
 ### Sicherheitslücken schnell schliessen
 

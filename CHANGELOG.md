@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.17.1] – 2026-12-23
+
+### Geändert
+
+- Der Knopf «Test-Mail senden» steht neu in den Einstellungen direkt unter «Absender der Warnungen» statt unter Übersicht › Aktionen
+
 ## [0.17.0] – 2026-12-23
 
 ### Neu

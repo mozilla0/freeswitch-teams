@@ -841,7 +841,32 @@ function renderField(f, locked = false) {
     input,
     f.help ? help : null,
     SOUND_FIELDS[f.key] ? soundBox(SOUND_FIELDS[f.key], input, ro) : null,
+    f.key === "ALERT_MAIL_FROM" && !ro ? testMailBox() : null,
   );
+}
+
+// Test-Mail mit den gespeicherten Werten von Absender und Empfänger
+function testMailBox() {
+  const msg = el("span", { class: "small" });
+  const btn = el("button", { type: "button", class: "btn secondary small-btn", text: t("act.testMail"),
+    onclick: async () => {
+      btn.disabled = true;
+      msg.className = "small";
+      msg.textContent = "…";
+      try {
+        const r = await api("POST", "/actions/test-mail");
+        msg.textContent = translateServer(r.result);
+        msg.className = "small ok";
+      } catch (err) {
+        msg.textContent = err.message;
+        msg.className = "small bad";
+      } finally {
+        btn.disabled = false;
+      }
+    } });
+  return el("div", { class: "announce" },
+    el("div", { class: "announce-upload" }, btn, msg),
+    el("span", { class: "small sub", text: t("mail.testHint") }));
 }
 
 // Ansage und Wartemusik: anhören, eigene Datei hochladen oder löschen
