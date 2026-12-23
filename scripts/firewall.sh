@@ -33,7 +33,8 @@ if command -v docker >/dev/null 2>&1; then
     | sed -n 's/^PROVIDER_ALLOWED_CIDRS=//p' | tail -n1 | base64 -d 2>/dev/null || true)"
   if [ -n "$gui_val" ]; then
     PROVIDER_ALLOWED_CIDRS="$gui_val"
-    echo "Provider-Netze aus der Weboberfläche übernommen."
+    # Auf stderr, damit die Meldung bei --print nicht in der gespeicherten Regeldatei landet
+    echo "Provider-Netze aus der Weboberfläche übernommen." >&2
   fi
 fi
 

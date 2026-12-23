@@ -6,6 +6,7 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog]
 
 ### Behoben
 
+- `scripts/firewall.sh --print`: Waren die Provider-Netze in der Weboberfläche gesetzt, landete ein Hinweistext in der Ausgabe und damit in der dauerhaften Regeldatei; nftables hätte sie beim nächsten Systemstart nicht laden können. Der Hinweis geht neu auf stderr
 - `deploy/ops.sh audit`: Lauscht die Weboberfläche auf einer privaten Adresse (z. B. der Docker-Bridge für den Reverse Proxy), gilt das nicht mehr als Warnung
 
 ## [0.16.0] – 2026-12-23
