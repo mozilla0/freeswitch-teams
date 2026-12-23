@@ -361,7 +361,7 @@ $$("[data-action]").forEach((btn) => btn.addEventListener("click", async () => {
   out.textContent = "…";
   try {
     const r = await api("POST", `/actions/${btn.dataset.action}`);
-    out.textContent = `${btn.textContent}: ${r.result || "OK"}`;
+    out.textContent = `${btn.textContent}: ${r.result ? translateServer(r.result) : "OK"}`;
     setTimeout(refreshStatus, 1000);
   } catch (err) {
     out.textContent = `${btn.textContent}: ${err.message}`;

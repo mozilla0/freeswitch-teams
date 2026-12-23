@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.17.0] – 2026-12-23
+
+### Neu
+
+- Knopf «Test-Mail senden» unter Übersicht › Aktionen: verschickt eine Test-Mail an «Warnungen per E-Mail an» und zeigt sofort, ob Einstellungen und Senderecht stimmen
+
 ## [0.16.3] – 2026-12-23
 
 ### Behoben

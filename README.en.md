@@ -479,7 +479,7 @@ Rejected calls appear in the history with their reason ("Blocked: country", "Blo
    The Graph permission `Mail.Send` in the app registration is not needed for this; it would apply to every mailbox in the tenant and should not be added.
 2. In the web interface under *Protection against abuse*, enter "Sender of the warnings" (e.g. a shared mailbox `sbc@company.ch`) and "Send warnings by e-mail to".
 
-An e-mail is sent when a warning starts, then at most one per hour while it lasts.
+"Send test e-mail" under *Overview › Actions* checks the setup right away. An e-mail is sent when a warning starts, then at most one per hour while it lasts.
 
 ### Closing security holes quickly
 

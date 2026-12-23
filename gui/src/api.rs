@@ -35,6 +35,7 @@ pub struct AppState {
     pub media: Arc<crate::media::MediaMonitor>,
     pub cluster: Option<Arc<crate::cluster::Cluster>>,
     pub entra: Arc<Entra>,
+    pub graph: Arc<crate::graph::Graph>,
     /// Laufzeit von FreeSWITCH (Sekunden) beim Anfordern eines Neustarts «elegant».
     /// FreeSWITCH meldet einen vorgemerkten Neustart nicht selbst, darum merkt sich die GUI ihn.
     pub shutdown_requested: Mutex<Option<u64>>,
@@ -846,6 +847,9 @@ pub async fn action(
     Path(name): Path<String>,
 ) -> ApiResult<Json<Value>> {
     require_admin(&user)?;
+    if name == "test-mail" {
+        return test_mail(&state, &user).await;
+    }
     let cmd = match name.as_str() {
         "reloadxml" => "reloadxml",
         "siptrace-on" => "sofia global siptrace on",
@@ -863,6 +867,41 @@ pub async fn action(
     }
     tracing::info!("Aktion {name} durch {}: {}", user.upn, res.trim());
     Ok(Json(json!({ "result": res.trim() })))
+}
+
+/// Test-Mail an ALERT_MAIL_TO aus ALERT_MAIL_FROM (prüft Einstellungen und Senderecht)
+async fn test_mail(state: &AppState, user: &auth::SessionUser) -> ApiResult<Json<Value>> {
+    let eff = settings::effective(&state.cfg.settings_file);
+    let get = |k: &str| {
+        eff.get(k)
+            .map(|(v, _)| v.trim().to_string())
+            .unwrap_or_default()
+    };
+    let (from, to) = (get("ALERT_MAIL_FROM"), get("ALERT_MAIL_TO"));
+    if from.is_empty() || to.is_empty() {
+        return Err(bad_request(
+            "Für die Test-Mail «Absender der Warnungen» und «Warnungen per E-Mail an» ausfüllen",
+        ));
+    }
+    let fqdn = &state.cfg.sbc_fqdn;
+    let body = format!(
+        "Test-Mail des SBC {fqdn}, ausgelöst von {} in der Weboberfläche.\n\n\
+         Kommt diese Nachricht an, funktionieren die Warnungen per E-Mail.\n",
+        user.upn
+    );
+    let recipients = crate::alert::recipients(&to);
+    state
+        .graph
+        .send_mail(&from, &recipients, &format!("SBC {fqdn}: Test-Mail"), &body)
+        .await
+        .map_err(|e| {
+            tracing::warn!("Test-Mail: {e}");
+            bad_request(format!("Test-Mail nicht verschickt: {e}"))
+        })?;
+    tracing::info!("Test-Mail an {to} verschickt durch {}", user.upn);
+    Ok(Json(
+        json!({ "result": format!("Test-Mail an {to} verschickt") }),
+    ))
 }
 
 // ---------------------------------------------------------------------------

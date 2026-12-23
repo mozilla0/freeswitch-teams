@@ -191,6 +191,7 @@ async fn main() {
         media,
         cluster,
         entra,
+        graph: graph.clone(),
         shutdown_requested: Mutex::new(None),
         revoked: Mutex::new(std::collections::HashMap::new()),
     });
