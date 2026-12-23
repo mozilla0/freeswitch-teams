@@ -2,7 +2,8 @@
 # Erstellt eine nftables-Tabelle, die die SIP-Ports des SBC absichert:
 #   - TEAMS_TLS_PORT nur von den Microsoft-Netzen
 #   - PROVIDER_SIP_PORT/PROVIDER_TLS_PORT nur aus PROVIDER_ALLOWED_CIDRS (falls gesetzt)
-#   - RTP-Bereich offen (FreeSWITCH nimmt RTP nur für aktive Gespräche an)
+#   - RTP-Bereich nur von Microsoft, PROVIDER_ALLOWED_CIDRS und PROVIDER_MEDIA_CIDRS
+#     (falls PROVIDER_MEDIA_CIDRS gesetzt ist, sonst offen)
 #   - Event Socket 8021 nur lokal
 #   - Knoten-Schnittstelle (CLUSTER_BIND) nur vom anderen SBC (CLUSTER_PEER_IP)
 # Andere Regeln auf dem Host bleiben unberührt (eigene Tabelle «freeswitch_teams»).
@@ -24,6 +25,30 @@ PROVIDER_TLS_PORT="$(get PROVIDER_TLS_PORT)";       PROVIDER_TLS_PORT="${PROVIDE
 RTP_START_PORT="$(get RTP_START_PORT)"; RTP_START_PORT="${RTP_START_PORT:-40000}"
 RTP_END_PORT="$(get RTP_END_PORT)";     RTP_END_PORT="${RTP_END_PORT:-40999}"
 PROVIDER_ALLOWED_CIDRS="$(get PROVIDER_ALLOWED_CIDRS)"
+PROVIDER_MEDIA_CIDRS="$(get PROVIDER_MEDIA_CIDRS)"
+
+# In der Weboberfläche geänderte Provider-Netze haben Vorrang (wie in FreeSWITCH)
+if command -v docker >/dev/null 2>&1; then
+  gui_val="$(docker exec freeswitch-teams sh -c 'cat /var/lib/freeswitch-teams/settings.env 2>/dev/null' 2>/dev/null \
+    | sed -n 's/^PROVIDER_ALLOWED_CIDRS=//p' | tail -n1 | base64 -d 2>/dev/null || true)"
+  if [ -n "$gui_val" ]; then
+    PROVIDER_ALLOWED_CIDRS="$gui_val"
+    echo "Provider-Netze aus der Weboberfläche übernommen."
+  fi
+fi
+
+# Nur IPv4-Netze zulassen (Schutz vor Einschleusen in die nftables-Regeln)
+check_cidrs() { # check_cidrs NAME WERT
+  for c in $(printf '%s' "$2" | tr ',' ' '); do
+    echo "$c" | grep -Eq '^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$' || { echo "FEHLER: ungültiges Netz in $1: $c" >&2; exit 1; }
+  done
+}
+check_cidrs PROVIDER_ALLOWED_CIDRS "$PROVIDER_ALLOWED_CIDRS"
+check_cidrs PROVIDER_MEDIA_CIDRS "$PROVIDER_MEDIA_CIDRS"
+case "$RTP_START_PORT$RTP_END_PORT$TEAMS_TLS_PORT$PROVIDER_SIP_PORT$PROVIDER_TLS_PORT" in
+  *[!0-9]*) echo "FEHLER: Ports müssen Zahlen sein" >&2; exit 1 ;;
+esac
+cidrs() { printf '%s' "$1" | tr -d ' ' | sed 's/,,*/,/g; s/^,//; s/,$//; s/,/, /g'; }
 CLUSTER_BIND="$(get CLUSTER_BIND)"
 CLUSTER_PEER_IP="$(get CLUSTER_PEER_IP)"
 
@@ -35,7 +60,7 @@ if [ "${1:-}" = "--remove" ]; then
 fi
 
 if [ -n "$PROVIDER_ALLOWED_CIDRS" ]; then
-  PROVIDER_SET="elements = { $(echo "$PROVIDER_ALLOWED_CIDRS" | sed 's/,/, /g') }"
+  PROVIDER_SET="elements = { $(cidrs "$PROVIDER_ALLOWED_CIDRS") }"
   PROVIDER_RULES="    tcp dport { $PROVIDER_SIP_PORT, $PROVIDER_TLS_PORT } ip saddr != @provider drop
     udp dport $PROVIDER_SIP_PORT ip saddr != @provider drop
     meta nfproto ipv6 tcp dport { $PROVIDER_SIP_PORT, $PROVIDER_TLS_PORT } drop
@@ -43,6 +68,21 @@ if [ -n "$PROVIDER_ALLOWED_CIDRS" ]; then
 else
   PROVIDER_SET=""
   PROVIDER_RULES="    # PROVIDER_ALLOWED_CIDRS ist leer: Provider-Ports bleiben offen"
+fi
+
+# RTP: nur von bekannten Gegenstellen, sobald die Mediaserver des Providers bekannt sind
+if [ -n "$PROVIDER_MEDIA_CIDRS" ]; then
+  MEDIA_SET="elements = { $(cidrs "$PROVIDER_MEDIA_CIDRS") }"
+  RTP_RULES="    # RTP nur von Microsoft und den Servern des Providers
+    udp dport $RTP_START_PORT-$RTP_END_PORT ip saddr @msteams accept
+    udp dport $RTP_START_PORT-$RTP_END_PORT ip saddr @provider accept
+    udp dport $RTP_START_PORT-$RTP_END_PORT ip saddr @provider_media accept
+    udp dport $RTP_START_PORT-$RTP_END_PORT drop
+    meta nfproto ipv6 udp dport $RTP_START_PORT-$RTP_END_PORT drop"
+else
+  MEDIA_SET=""
+  RTP_RULES="    # PROVIDER_MEDIA_CIDRS ist leer: RTP-Bereich bleibt offen
+    udp dport $RTP_START_PORT-$RTP_END_PORT accept"
 fi
 
 CLUSTER_RULES=""
@@ -68,7 +108,15 @@ RULESET="table inet $TABLE {
   set provider {
     type ipv4_addr
     flags interval
+    auto-merge
     $PROVIDER_SET
+  }
+
+  set provider_media {
+    type ipv4_addr
+    flags interval
+    auto-merge
+    $MEDIA_SET
   }
 
   chain input {
@@ -89,8 +137,7 @@ $PROVIDER_RULES
 
 $CLUSTER_RULES
 
-    # RTP
-    udp dport $RTP_START_PORT-$RTP_END_PORT accept
+$RTP_RULES
   }
 }"
 

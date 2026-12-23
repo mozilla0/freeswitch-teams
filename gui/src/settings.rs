@@ -46,6 +46,9 @@ pub const FIELDS: &[Field] = &[
     Field { key: "MAX_OUTBOUND_CALLS", label: "Gespräche nach aussen gesamt", help: "Höchstzahl gleichzeitiger Gespräche von Teams zum Provider, über alle Benutzer. Begrenzt den möglichen Schaden bei Missbrauch. 0 = unbegrenzt (dann gilt nur «Max. Sitzungen»).", kind: Kind::Number, options: &[], default: "10", group: "Schutz vor Missbrauch" },
     Field { key: "MAX_CALL_MINUTES", label: "Höchstdauer (Minuten)", help: "Gespräche von Teams nach aussen werden nach dieser Dauer beendet. Schützt vor stundenlangen Verbindungen zu teuren Zielen. 0 = unbegrenzt.", kind: Kind::Number, options: &[], default: "240", group: "Schutz vor Missbrauch" },
     Field { key: "FRAUD_ALERT_PER_HOUR", label: "Warnung ab Auslandsanrufen pro Stunde", help: "Werden innerhalb einer Stunde mehr Anrufe ins Ausland gezählt, zeigt die Übersicht eine Warnung und das Log einen Eintrag. Wirkt sofort, ohne Neustart. 0 = keine Warnung.", kind: Kind::Number, options: &[], default: "20", group: "Schutz vor Missbrauch" },
+    Field { key: "ABUSE_ALERT_PER_HOUR", label: "Warnung ab abgewiesenen Anrufen pro Stunde", help: "Werden innerhalb einer Stunde mehr Anrufe vom Missbrauchsschutz abgewiesen (Mehrwertnummer, gesperrte Vorwahl, Land, Grenze gleichzeitiger Gespräche, unbekannte Zielnummer vom Provider), zeigt die Übersicht eine Warnung und das Log einen Eintrag. Wirkt sofort, ohne Neustart. 0 = keine Warnung.", kind: Kind::Number, options: &[], default: "5", group: "Schutz vor Missbrauch" },
+    Field { key: "ALERT_MAIL_TO", label: "Warnungen per E-Mail an", help: "Eine oder mehrere E-Mail-Adressen, kommagetrennt. Bei einer Warnung (Auslandsanrufe oder abgewiesene Anrufe) geht eine E-Mail raus, danach höchstens eine pro Stunde, solange die Warnung anhält. Braucht «Absender» und das Senderecht der App für dieses Postfach (siehe README «Warnungen per E-Mail»). Leer = keine E-Mail. Wirkt sofort.", kind: Kind::Text, options: &[], default: "", group: "Schutz vor Missbrauch" },
+    Field { key: "ALERT_MAIL_FROM", label: "Absender der Warnungen", help: "Postfach, aus dem die Warnungen verschickt werden, z. B. sbc@firma.ch (ein freigegebenes Postfach genügt). Die App braucht in Exchange Online das Recht «Application Mail.Send», beschränkt auf dieses Postfach. Wirkt sofort.", kind: Kind::Text, options: &[], default: "", group: "Schutz vor Missbrauch" },
     Field { key: "HOLD_MUSIC", label: "Wartemusik", help: "Ein = hält die Gegenseite das Gespräch (z. B. Halten-Taste am Handy), hört der Teams-Benutzer Musik statt Stille. Welche Musik, steht unter «Musikstück». Hält der Teams-Benutzer, spielt Teams selbst die Wartemusik ab.", kind: Kind::Select, options: &["true", "false"], default: "true", group: "Ansagen und Musik" },
     Field { key: "HOLD_MUSIC_TRACK", label: "Musikstück", help: "Melodie 1 (Arpeggio) und Melodie 2 (E-Piano) sind eigens für dieses Projekt erzeugt und frei nutzbar (CC0). Eigene Datei = unten hochgeladene Musik (WAV, MP3, M4A, OGG oder FLAC, höchstens 2 Minuten; wird automatisch umgewandelt und leiser gestellt). Bei fremder Musik die Rechte für Wartemusik klären. Mit ▶ lässt sich jede Variante anhören. Wirksam nach «Übernehmen».", kind: Kind::Select, options: &["arpeggio", "klavier", "eigene"], default: "arpeggio", group: "Ansagen und Musik" },
     Field { key: "RECORDING_NUMBERS", label: "Aufzuzeichnende Nummern", help: "Teams-Nummern im E.164-Format, kommagetrennt (z. B. +41441234560 für eine Bestellannahme). Gespräche von und zu diesen Nummern werden aufgezeichnet und an das externe Aufzeichnungssystem übertragen. Leer = keine Aufzeichnung. Rechtlich heikel: siehe README «Gesprächsaufzeichnung» (Art. 179ter StGB, DSG).", kind: Kind::Text, options: &[], default: "", group: "Gesprächsaufzeichnung" },
@@ -56,6 +59,7 @@ pub const FIELDS: &[Field] = &[
     Field { key: "RECORDING_SHAREPOINT_SITE", label: "Ablage in SharePoint", help: "Adresse der SharePoint-Site für die Aufnahmen, z. B. https://firma.sharepoint.com/sites/app-callrecording. Jede Aufnahme kommt mit Metadaten in die Bibliothek «Aufzeichnungen»; der beteiligte Teams-Benutzer erhält Leserecht auf seine Aufnahmen (für die App «Gesprächsaufzeichnungen» in Teams). Die App braucht dafür Sites.Selected mit Vollzugriff auf genau diese Site (scripts/sharepoint-setup.ps1). Hat Vorrang vor RECORDING_UPLOAD_URL. Leer = keine Ablage in SharePoint.", kind: Kind::Text, options: &[], default: "", group: "Gesprächsaufzeichnung" },
     Field { key: "MAX_SESSIONS", label: "Max. Sitzungen", help: "Höchstzahl gleichzeitiger Sitzungen in FreeSWITCH. Ein Gespräch über den SBC belegt zwei Sitzungen (Provider- und Teams-Seite): 50 Sitzungen = 25 gleichzeitige Gespräche. Schützt den Server vor Überlastung.", kind: Kind::Number, options: &[], default: "50", group: "System" },
     Field { key: "LOG_LEVEL", label: "Loglevel", help: "Wie ausführlich FreeSWITCH protokolliert: debug = sehr ausführlich (nur zur Fehlersuche), info = Normalbetrieb, notice/warning/err = nur Wichtiges bzw. Fehler.", kind: Kind::Select, options: &["debug", "info", "notice", "warning", "err"], default: "info", group: "System" },
+    Field { key: "RTP_AUTO_ADJUST", label: "Schutz vor RTP-Übernahme", help: "Woher der SBC Sprachpakete annimmt. safe = nur von der Adresse, die die Gegenstelle bei der Verbindung angegeben hat; Pakete von fremden Quellen werden verworfen (empfohlen). off = die Adresse wird nie umgelernt (strengste Stufe, für Gegenstellen mit öffentlicher Adresse). on = altes Verhalten, jede Quelle kann die Sprachverbindung übernehmen (CVE-2026-119293); nur für Gegenstellen hinter NAT. Wirksam nach «Übernehmen».", kind: Kind::Select, options: &["safe", "off", "on"], default: "safe", group: "System" },
     Field { key: "TLS_VERIFY_POLICY", label: "TLS-Prüfung Teams", help: "Prüfung der Zertifikate auf der Teams-Seite. out = der SBC prüft das Zertifikat von Microsoft (empfohlen). none schaltet die Prüfung ab und ist nur zur Fehlersuche gedacht.", kind: Kind::Select, options: &["out", "none", "in", "all"], default: "out", group: "System" },
 ];
 
@@ -195,6 +199,20 @@ pub fn validate(key: &str, value: &str) -> Result<(), String> {
                 }
             }
         }
+        "ALERT_MAIL_TO" => {
+            for m in crate::alert::recipients(value) {
+                if !valid_mail(&m) {
+                    return Err(format!(
+                        "Warnungen per E-Mail an: «{m}» ist keine E-Mail-Adresse"
+                    ));
+                }
+            }
+        }
+        "ALERT_MAIL_FROM" => {
+            if !value.is_empty() && !valid_mail(value) {
+                return Err("Absender der Warnungen: keine gültige E-Mail-Adresse".into());
+            }
+        }
         "PROVIDER_ALLOWED_CIDRS" => {
             for cidr in value.split(',').map(str::trim).filter(|s| !s.is_empty()) {
                 if !valid_cidr(cidr) {
@@ -205,6 +223,24 @@ pub fn validate(key: &str, value: &str) -> Result<(), String> {
         _ => {}
     }
     Ok(())
+}
+
+/// Einfache Prüfung einer E-Mail-Adresse (auch, damit sie gefahrlos in einer Graph-URL steht)
+pub fn valid_mail(s: &str) -> bool {
+    let Some((local, domain)) = s.split_once('@') else {
+        return false;
+    };
+    !local.is_empty()
+        && s.len() <= 254
+        && domain.contains('.')
+        && !domain.starts_with('.')
+        && !domain.ends_with('.')
+        && local
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._+-'".contains(c))
+        && domain
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || ".-".contains(c))
 }
 
 fn valid_cidr(s: &str) -> bool {

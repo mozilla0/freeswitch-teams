@@ -2,6 +2,27 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.16.0] – 2026-12-23
+
+### Neu
+
+- Warnung bei abgewiesenen Anrufen: Weist der Missbrauchsschutz mehr Anrufe pro Stunde ab als `ABUSE_ALERT_PER_HOUR` (Standard 5), zeigt die Übersicht eine Warnung mit dem häufigsten Absender und das Log einen Eintrag. Gezählt werden Mehrwertnummern, gesperrte Vorwahlen, nicht erlaubte Länder, erreichte Grenzen gleichzeitiger Gespräche und unbekannte Zielnummern vom Provider
+- Abgewiesene Anrufe stehen im Verlauf mit Grund («Gesperrt: Land», «Gesperrt: Grenze Benutzer» …), neuer Filter «Gesperrt», Grund auch im CSV-Export
+- Warnungen per E-Mail (`ALERT_MAIL_TO`, `ALERT_MAIL_FROM`) über Microsoft Graph, beim Eintreten und danach höchstens stündlich; Senderecht nur für das Absenderpostfach (README «Warnungen per E-Mail»)
+- Übersicht warnt, wenn die erlaubten Provider-Netze leer sind oder der Schutz vor RTP-Übernahme ausgeschaltet ist
+- `deploy/ops.sh audit`: Sicherheitsprüfung ohne Anzeige von Werten (FreeSWITCH- und Image-Version gegenüber der neuesten, Provider-Netze, RTP-Schutz, TLS-Prüfung, Länderfreigabe, Client-Secret, Rechte der .env, Event Socket, Firewall, SSH). `status` zeigt die Warnungen daraus
+- `deploy/ops.sh logs [zeilen]`: letzte Zeilen ohne Farben und ohne Nachfolgen, für Skripte und Fernwartung
+- Host-Firewall: `PROVIDER_MEDIA_CIDRS` beschränkt den RTP-Bereich auf Microsoft und die Server des Providers
+- GitHub Action baut die Images jeden Montag ohne Cache neu (Sicherheitsupdates von Debian) und legt ein Issue an, sobald eine neue FreeSWITCH-Version erscheint
+
+### Geändert
+
+- `scripts/firewall.sh` übernimmt in der Weboberfläche geänderte Provider-Netze, prüft alle Netze und Ports vor dem Laden und fasst überlappende Netze zusammen. `deploy/ops.sh update` lädt eine eingerichtete Firewall nach dem Update neu
+
+### Sicherheit
+
+- Schutz vor RTP-Übernahme (RTP Bleed/Inject, CVE-2026-119293): Neu nimmt der SBC Sprachpakete während des Verbindungsaufbaus nur von der Adresse aus dem SDP an und verwirft Pakete fremder Quellen (`RTP_AUTO_ADJUST=safe`, Standard). `off` lernt die Adresse nie um, `on` stellt das alte Verhalten von FreeSWITCH wieder her (nur für Gegenstellen hinter NAT)
+
 ## [0.15.2] – 2026-12-23
 
 ### Behoben

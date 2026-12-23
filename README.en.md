@@ -122,6 +122,9 @@ To build yourself instead of using the images from ghcr.io: `docker compose buil
 | `MAX_CALLS_PER_USER` / `MAX_OUTBOUND_CALLS` | `2` / `10` | Concurrent outbound calls per caller / in total (0 = unlimited) |
 | `MAX_CALL_MINUTES` | `240` | Maximum duration of an outbound call (0 = unlimited) |
 | `FRAUD_ALERT_PER_HOUR` | `20` | Warning from this many international calls per hour (0 = off) |
+| `ABUSE_ALERT_PER_HOUR` | `5` | Warning from this many calls rejected by the abuse protection per hour (0 = off) |
+| `ALERT_MAIL_TO` / `ALERT_MAIL_FROM` | empty | Warnings also by e-mail (recipients comma-separated, sender mailbox), see "Warnings by e-mail" |
+| `RTP_AUTO_ADJUST` | `safe` | Protection against RTP takeover: `safe` (only the source from the SDP), `off` (never re-learn), `on` (old behaviour, behind NAT only) |
 | `HOLD_MUSIC` | `true` | Hold music for the Teams user when the other party puts the call on hold |
 | `HOLD_MUSIC_TRACK` | `arpeggio` | Track: `arpeggio`, `klavier` or `eigene` (your own file) |
 | `RECORDING_ANNOUNCEMENT_VOICE` | `maennlich` | Voice of the announcement: `maennlich` (male), `weiblich` (female) or `eigene` (your own file) |
@@ -137,6 +140,7 @@ To build yourself instead of using the images from ghcr.io: `docker compose buil
 | `PROVIDER_NUMBER_FORMAT` | `plus` | Format towards the provider: `plus` (+41…), `digits` (41…), `00` (0041…), `national` (0…) |
 | `PROVIDER_CALLER_ID_IN_FROM` | `true` | Caller number in the From header |
 | `PROVIDER_ALLOWED_CIDRS` | empty | Provider's networks, comma-separated. Empty = all (not recommended) |
+| `PROVIDER_MEDIA_CIDRS` | empty | Provider's media servers for the host firewall. Set = RTP only from Microsoft and the provider |
 | `ESL_PASSWORD` | – | Password for the Event Socket (local only, required) |
 | `GUI_PUBLIC_URL` | – | Public address of the web interface (required, `https://`) |
 | `GUI_BIND` | `127.0.0.1:8088` | Address the web interface listens on |
@@ -312,8 +316,8 @@ sudo scripts/firewall.sh --remove
 ```
 
 - TCP `TEAMS_TLS_PORT` only from the Microsoft networks
-- Provider ports only from `PROVIDER_ALLOWED_CIDRS` (if set)
-- RTP range open (FreeSWITCH accepts RTP only for active calls)
+- Provider ports only from `PROVIDER_ALLOWED_CIDRS` (if set; a value from the web interface takes precedence over the .env)
+- RTP range only from the Microsoft networks, `PROVIDER_ALLOWED_CIDRS` and `PROVIDER_MEDIA_CIDRS` once `PROVIDER_MEDIA_CIDRS` is set; otherwise open (FreeSWITCH accepts RTP only for active calls)
 - Event Socket (8021) never from outside
 
 If `ufw` is also active on the host, it blocks the SBC ports regardless of this table. Then add the same rules there (`install.sh` points this out):
@@ -453,9 +457,37 @@ The most expensive case is a hijacked Teams account calling abroad. The SBC limi
 | Prefixes | `BLOCKED_PREFIXES` (satellite, special services, your own ranges such as `0848`) and premium-rate numbers are always blocked |
 | Concurrent calls | Per caller `MAX_CALLS_PER_USER`, in total `MAX_OUTBOUND_CALLS` – further calls get "busy" |
 | Duration | Outbound calls end after `MAX_CALL_MINUTES` |
-| Warning | More than `FRAUD_ALERT_PER_HOUR` international calls per hour: red notice in the overview and an entry in the log |
+| Warning | More than `FRAUD_ALERT_PER_HOUR` international calls or more than `ABUSE_ALERT_PER_HOUR` rejected calls per hour: red notice in the overview, log entry, optionally an e-mail |
+| Media | `RTP_AUTO_ADJUST=safe`: voice packets only from the address in the SDP, other sources are discarded (RTP bleed/inject, CVE-2026-119293) |
 
 Emergency and short numbers (112, 117, 118, 144 …) are exempt from limits and maximum duration.
+
+Rejected calls appear in the history with their reason ("Blocked: country", "Blocked: user limit", "Unknown destination" …) and can be listed with the filter "Blocked".
+
+### Warnings by e-mail
+
+1. Allow the app in Exchange Online to send only from the sender mailbox (RBAC for applications):
+
+   ```powershell
+   Connect-ExchangeOnline
+   New-ServicePrincipal -AppId <client-id> -ObjectId <object-id-of-the-enterprise-app> -DisplayName "SBC"
+   New-DistributionGroup -Name "SBC senders" -Type Security -Members sbc@company.ch   # or an existing group
+   New-ManagementScope -Name "SBC senders" -RecipientRestrictionFilter "MemberOfGroup -eq '<DN of the group>'"
+   New-ManagementRoleAssignment -App <client-id> -Role "Application Mail.Send" -CustomResourceScope "SBC senders"
+   ```
+
+   The Graph permission `Mail.Send` in the app registration is not needed for this; it would apply to every mailbox in the tenant and should not be added.
+2. In the web interface under *Protection against abuse*, enter "Sender of the warnings" (e.g. a shared mailbox `sbc@company.ch`) and "Send warnings by e-mail to".
+
+An e-mail is sent when a warning starts, then at most one per hour while it lasts.
+
+### Closing security holes quickly
+
+Attacks on known holes in phone systems now arrive within hours of publication. Therefore:
+
+- The GitHub Action rebuilds the images every Monday without cache (Debian security updates) and checks daily whether a new FreeSWITCH version has been released; if so, it opens an issue.
+- `deploy/ops.sh audit` compares the running FreeSWITCH version and the images with the latest ones and checks provider networks, RTP protection, country restriction, firewall, SSH and event socket. It shows no values from the .env, only whether something is missing. `deploy/ops.sh status` shows its warnings.
+- Apply critical updates within 24 hours with `deploy/ops.sh update`.
 
 Also recommended:
 
@@ -527,11 +559,13 @@ Greeting, opening hours and menu can then be adjusted in the Teams admin center 
 ## Operations
 
 ```bash
-deploy/ops.sh status      # containers, health, gateways, certificates
+deploy/ops.sh status      # containers, health, gateways, certificates, warnings of the security check
+deploy/ops.sh audit       # security check (versions, networks, RTP protection, firewall, SSH)
 deploy/ops.sh update      # backup, new images + git pull, restart; automatic rollback on failure
 deploy/ops.sh rollback    # back to the state before the last update
 deploy/ops.sh backup      # .env, secrets/, conf/ and web interface settings (last 10 in backups/)
-deploy/ops.sh log gui     # logs (freeswitch or gui)
+deploy/ops.sh log gui     # logs, following (freeswitch or gui)
+deploy/ops.sh logs 100    # last lines of both services without colours (for scripts)
 ```
 
 The containers run with `read_only`, `no-new-privileges` and without Linux capabilities (FreeSWITCH only with the few it needs to start). The web interface runs in a distroless image as user 10001. The GitHub Action checks every push (fmt, clippy, tests, shellcheck, XML) and publishes the images to `ghcr.io/mozilla0/freeswitch-teams` and `ghcr.io/mozilla0/freeswitch-teams-gui` (tags `latest`, version, `sha-…`).

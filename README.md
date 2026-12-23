@@ -120,6 +120,9 @@ Selbst bauen statt Images von ghcr.io: `docker compose build` (FreeSWITCH wird a
 | `MAX_CALLS_PER_USER` / `MAX_OUTBOUND_CALLS` | `2` / `10` | Gleichzeitige Gespräche nach aussen pro Absender / gesamt (0 = unbegrenzt) |
 | `MAX_CALL_MINUTES` | `240` | Höchstdauer eines Gesprächs nach aussen (0 = unbegrenzt) |
 | `FRAUD_ALERT_PER_HOUR` | `20` | Warnung ab so vielen Auslandsanrufen pro Stunde (0 = aus) |
+| `ABUSE_ALERT_PER_HOUR` | `5` | Warnung ab so vielen vom Missbrauchsschutz abgewiesenen Anrufen pro Stunde (0 = aus) |
+| `ALERT_MAIL_TO` / `ALERT_MAIL_FROM` | leer | Warnungen zusätzlich per E-Mail (Empfänger kommagetrennt, Absenderpostfach), siehe «Warnungen per E-Mail» |
+| `RTP_AUTO_ADJUST` | `safe` | Schutz vor RTP-Übernahme: `safe` (nur Quelle aus dem SDP), `off` (nie umlernen), `on` (altes Verhalten, nur hinter NAT) |
 | `HOLD_MUSIC` | `true` | Wartemusik für den Teams-Benutzer, wenn die Gegenseite das Gespräch hält |
 | `HOLD_MUSIC_TRACK` | `arpeggio` | Musikstück: `arpeggio`, `klavier` oder `eigene` |
 | `RECORDING_ANNOUNCEMENT_VOICE` | `maennlich` | Stimme der Ansage: `maennlich`, `weiblich` oder `eigene` |
@@ -135,6 +138,7 @@ Selbst bauen statt Images von ghcr.io: `docker compose build` (FreeSWITCH wird a
 | `PROVIDER_NUMBER_FORMAT` | `plus` | Format Richtung Provider: `plus` (+41…), `digits` (41…), `00` (0041…), `national` (0…) |
 | `PROVIDER_CALLER_ID_IN_FROM` | `true` | Absendernummer im From-Header |
 | `PROVIDER_ALLOWED_CIDRS` | leer | Netze des Providers, kommagetrennt. Leer = alle (nicht empfohlen) |
+| `PROVIDER_MEDIA_CIDRS` | leer | Mediaserver des Providers für die Host-Firewall. Gesetzt = RTP nur von Microsoft und dem Provider |
 | `ESL_PASSWORD` | – | Passwort für den Event Socket (nur lokal, Pflicht) |
 | `GUI_PUBLIC_URL` | – | Öffentliche Adresse der Weboberfläche (Pflicht, `https://`) |
 | `GUI_BIND` | `127.0.0.1:8088` | Adresse, auf der die Weboberfläche lauscht |
@@ -310,8 +314,8 @@ sudo scripts/firewall.sh --remove
 ```
 
 - TCP `TEAMS_TLS_PORT` nur von den Microsoft-Netzen
-- Provider-Ports nur aus `PROVIDER_ALLOWED_CIDRS` (falls gesetzt)
-- RTP-Bereich offen (FreeSWITCH nimmt RTP nur für aktive Gespräche an)
+- Provider-Ports nur aus `PROVIDER_ALLOWED_CIDRS` (falls gesetzt; ein Wert aus der Weboberfläche hat Vorrang vor der .env)
+- RTP-Bereich nur von den Microsoft-Netzen, `PROVIDER_ALLOWED_CIDRS` und `PROVIDER_MEDIA_CIDRS`, sobald `PROVIDER_MEDIA_CIDRS` gesetzt ist; sonst offen (FreeSWITCH nimmt RTP nur für aktive Gespräche an)
 - Event Socket (8021) nie von aussen
 
 Ist auf dem Host zusätzlich `ufw` aktiv, blockt es die SBC-Ports unabhängig von dieser Tabelle. Dann dieselben Freigaben auch dort eintragen (`install.sh` weist darauf hin):
@@ -322,6 +326,8 @@ ufw allow from 52.120.0.0/14 to any port 5061 proto tcp
 ufw allow from <Provider-Netz> to any port 5080      # je Netz aus PROVIDER_ALLOWED_CIDRS
 ufw allow 40000:40999/udp
 ```
+
+Die Mediaserver des Providers stehen meist in derselben Liste wie die SIP-Server. Fehlt eine Adresse, hört der Teams-Benutzer den Anrufer nicht; ein SIP-Trace oder `tcpdump -ni any udp portrange 40000-40999` zeigt die tatsächlichen Quellen. Ist die Tabelle einmal geladen, lädt `deploy/ops.sh update` sie nach jedem Update neu (als root).
 
 Hat der Anbieter eine eigene Cloud-Firewall (z. B. im Kundenportal der VPS), müssen dort dieselben Ports offen sein. Port 5060 bleibt geschlossen, so laufen die meisten SIP-Scanner ins Leere. Auf Routern davor SIP-ALG ausschalten.
 
@@ -451,9 +457,37 @@ Der teuerste Fall ist ein gekapertes Teams-Konto, das ins Ausland telefoniert. D
 | Vorwahlen | `BLOCKED_PREFIXES` (Satellit, Sonderdienste, eigene Bereiche wie `0848`) und Mehrwertnummern immer gesperrt |
 | Gleichzeitige Gespräche | Pro Absender `MAX_CALLS_PER_USER`, insgesamt `MAX_OUTBOUND_CALLS` – weitere Anrufe erhalten «besetzt» |
 | Dauer | Gespräche nach aussen enden nach `MAX_CALL_MINUTES` |
-| Warnung | Mehr als `FRAUD_ALERT_PER_HOUR` Auslandsanrufe pro Stunde: roter Hinweis in der Übersicht und Eintrag im Log |
+| Warnung | Mehr als `FRAUD_ALERT_PER_HOUR` Auslandsanrufe oder mehr als `ABUSE_ALERT_PER_HOUR` abgewiesene Anrufe pro Stunde: roter Hinweis in der Übersicht, Eintrag im Log, auf Wunsch E-Mail |
+| Medien | `RTP_AUTO_ADJUST=safe`: Sprachpakete nur von der Adresse aus dem SDP, fremde Quellen werden verworfen (RTP Bleed/Inject, CVE-2026-119293) |
 
 Notrufe und Kurznummern (112, 117, 118, 144 …) sind von Begrenzungen und Höchstdauer ausgenommen.
+
+Abgewiesene Anrufe erscheinen im Verlauf mit dem Grund («Gesperrt: Land», «Gesperrt: Grenze Benutzer», «Unbekanntes Ziel» …) und lassen sich mit dem Filter «Gesperrt» auflisten.
+
+### Warnungen per E-Mail
+
+1. Der App in Exchange Online erlauben, nur aus dem Absenderpostfach zu senden (RBAC für Anwendungen):
+
+   ```powershell
+   Connect-ExchangeOnline
+   New-ServicePrincipal -AppId <client-id> -ObjectId <objekt-id-der-unternehmensanwendung> -DisplayName "SBC"
+   New-DistributionGroup -Name "SBC Absender" -Type Security -Members sbc@firma.ch   # oder bestehende Gruppe
+   New-ManagementScope -Name "SBC Absender" -RecipientRestrictionFilter "MemberOfGroup -eq '<DN der Gruppe>'"
+   New-ManagementRoleAssignment -App <client-id> -Role "Application Mail.Send" -CustomResourceScope "SBC Absender"
+   ```
+
+   Die Graph-Berechtigung `Mail.Send` in der App-Registrierung braucht es dafür nicht; sie würde für alle Postfächer des Tenants gelten und gehört nicht dazu.
+2. In der Weboberfläche unter *Schutz vor Missbrauch* «Absender der Warnungen» (z. B. ein freigegebenes Postfach `sbc@firma.ch`) und «Warnungen per E-Mail an» eintragen.
+
+Eine E-Mail geht beim Eintreten einer Warnung raus, danach höchstens eine pro Stunde, solange sie anhält.
+
+### Sicherheitslücken schnell schliessen
+
+Angriffe auf bekannte Lücken in Telefonanlagen kommen heute innert Stunden nach der Veröffentlichung. Darum:
+
+- Die GitHub Action baut die Images jeden Montag ohne Cache neu (Sicherheitsupdates von Debian) und prüft täglich, ob eine neue FreeSWITCH-Version erschienen ist; dann legt sie ein Issue an.
+- `deploy/ops.sh audit` vergleicht die laufende FreeSWITCH-Version und die Images mit den neuesten, prüft Provider-Netze, RTP-Schutz, Länderfreigabe, Firewall, SSH und Event Socket. Es zeigt keine Werte aus der .env, nur ob etwas fehlt. `deploy/ops.sh status` zeigt die Warnungen daraus.
+- Kritische Updates innert 24 Stunden mit `deploy/ops.sh update` einspielen.
 
 Ergänzend empfohlen:
 
@@ -525,11 +559,13 @@ Begrüssung, Öffnungszeiten und Menü lassen sich danach im Teams Admin Center 
 ## Betrieb
 
 ```bash
-deploy/ops.sh status      # Container, Health, Gateways, Zertifikate
+deploy/ops.sh status      # Container, Health, Gateways, Zertifikate, Warnungen der Sicherheitsprüfung
+deploy/ops.sh audit       # Sicherheitsprüfung (Versionen, Netze, RTP-Schutz, Firewall, SSH)
 deploy/ops.sh update      # Sicherung, neue Images + git pull, Neustart; bei Fehler automatischer Rücksprung
 deploy/ops.sh rollback    # zurück auf den Stand vor dem letzten Update
 deploy/ops.sh backup      # .env, secrets/, conf/ und Einstellungen der Weboberfläche (letzte 10 in backups/)
-deploy/ops.sh log gui     # Logs (freeswitch oder gui)
+deploy/ops.sh log gui     # Logs fortlaufend (freeswitch oder gui)
+deploy/ops.sh logs 100    # letzte Zeilen beider Dienste ohne Farben (für Skripte)
 ```
 
 Die Container laufen mit `read_only`, `no-new-privileges` und ohne Linux-Capabilities (FreeSWITCH nur mit den wenigen, die der Start braucht). Die Weboberfläche läuft in einem distroless-Image als Benutzer 10001. Die GitHub Action prüft jeden Push (fmt, clippy, Tests, shellcheck, XML) und legt die Images auf `ghcr.io/mozilla0/freeswitch-teams` und `ghcr.io/mozilla0/freeswitch-teams-gui` ab (Tags `latest`, Version, `sha-…`).

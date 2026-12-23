@@ -26,5 +26,9 @@
   <X-PRE-PROCESS cmd="set" data="recording_announcement_file=${RECORDING_ANNOUNCEMENT_FILE}"/>
   <X-PRE-PROCESS cmd="set" data="recordings_dir=/var/lib/freeswitch-teams/recordings"/>
   <X-PRE-PROCESS cmd="set" data="provider_hold_music=${PROVIDER_HOLD_MUSIC}"/>
+  <!-- Schutz vor RTP-Übernahme (RTP_AUTO_ADJUST); globale Werte gelten für jeden Kanal -->
+  <X-PRE-PROCESS cmd="set" data="rtp_autoadj_disable=${RTP_AUTOADJ_DISABLE}"/>
+  <X-PRE-PROCESS cmd="set" data="rtp_auto_adjustment_wait_for_advertised_ms=${RTP_AUTOADJ_WAIT_MS}"/>
+  <X-PRE-PROCESS cmd="set" data="rtp_packet_not_advertised_reject_threshold=${RTP_NOT_ADVERTISED_REJECT}"/>
   <X-PRE-PROCESS cmd="set" data="esl_password=${X_ESL_PASSWORD}"/>
 </include>

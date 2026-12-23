@@ -4,6 +4,7 @@
 //! Gateways, Gespräche und Log und verwaltet ausgewählte Einstellungen.
 //! Anmeldung ausschliesslich über Microsoft Entra ID mit MFA.
 
+mod alert;
 mod api;
 mod auth;
 mod cdr;
@@ -152,6 +153,13 @@ async fn main() {
 
     let graph = graph::Graph::new(entra.clone());
     graph::spawn_directory(graph.clone(), cfg.clone());
+
+    alert::spawn(
+        cdr.clone(),
+        graph.clone(),
+        cfg.settings_file.clone(),
+        cfg.sbc_fqdn.clone(),
+    );
 
     let recorder = recorder::Uploader::new(&cfg, graph.clone());
     recorder.spawn(cdr.clone());

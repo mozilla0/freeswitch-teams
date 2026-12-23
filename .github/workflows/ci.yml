@@ -5,12 +5,18 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # Montags neu bauen: Sicherheitsupdates von Debian kommen so ohne Code-Änderung ins Image.
+  # Täglich prüfen, ob eine neue FreeSWITCH-Version erschienen ist.
+  schedule:
+    - cron: "17 3 * * 1"
+    - cron: "41 5 * * *"
 
 permissions:
   contents: read
 
 jobs:
   test:
+    if: github.event_name != 'schedule' || github.event.schedule == '17 3 * * 1'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -94,5 +100,33 @@ jobs:
             ghcr.io/mozilla0/${{ matrix.image }}:latest
             ghcr.io/mozilla0/${{ matrix.image }}:${{ steps.meta.outputs.version }}
             ghcr.io/mozilla0/${{ matrix.image }}:sha-${{ steps.meta.outputs.commit }}
+          # Beim wöchentlichen Bau ohne Cache und mit frischem Basis-Image
+          pull: true
+          no-cache: ${{ github.event_name == 'schedule' }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+  # Neue FreeSWITCH-Version: Issue anlegen, damit sie innert eines Tages eingebaut wird
+  upstream:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '41 5 * * *'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: FreeSWITCH-Version vergleichen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          current=$(grep -m1 -oP '^ARG FREESWITCH_VERSION=v\K[0-9.]+' docker/Dockerfile)
+          latest=$(git ls-remote --tags --refs https://github.com/signalwire/freeswitch 'v1.*' \
+            | sed 's#.*refs/tags/v##' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
+          echo "eingebaut $current, neueste $latest"
+          if [ -z "$latest" ] || [ "$current" = "$latest" ]; then exit 0; fi
+          if [ "$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n1)" != "$latest" ]; then exit 0; fi
+          title="FreeSWITCH $latest erschienen (eingebaut: $current)"
+          if gh issue list --state open --search "\"$title\" in:title" --json number --jq 'length' | grep -qv '^0$'; then
+            echo "Issue besteht bereits"; exit 0
+          fi
+          gh issue create --title "$title" --body "Neue FreeSWITCH-Version $latest: Release Notes und Sicherheitshinweise prüfen, \`FREESWITCH_VERSION\` in docker/Dockerfile anheben, Patches in docker/patches testen. Kritische Sicherheitslücken innert 24 Stunden einspielen."

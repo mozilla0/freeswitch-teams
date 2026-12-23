@@ -21,7 +21,7 @@ pub const MAX_RETENTION_DAYS: u32 = 30;
 /// Höchstzahl Einträge pro Abfrage
 const MAX_ROWS: usize = 5000;
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Record {
     /// Beginn (Unix-Sekunden)
     pub start: i64,
@@ -51,6 +51,10 @@ pub struct Record {
     /// Ton-Problem während des Gesprächs (leer = keines festgestellt)
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub audio: String,
+    /// Vom Missbrauchsschutz abgewiesen: premium, prefix, country, limit_total, limit_user,
+    /// unknown_destination (leer = nicht gesperrt)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub blocked: String,
     /// Wie das Gespräch auf der A-Seite endete (recv_bye, send_bye, recv_cancel, …)
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub hangup_by: String,
@@ -139,6 +143,22 @@ impl CdrStore {
         (count > limit).then(|| serde_json::json!({ "count": count, "limit": limit }))
     }
 
+    /// Warnung, wenn in der letzten Stunde mehr Anrufe vom Missbrauchsschutz abgewiesen
+    /// wurden als ABUSE_ALERT_PER_HOUR erlaubt. Liefert `null`, wenn alles normal ist.
+    pub async fn abuse_alert(&self, settings_file: &Path) -> Option<serde_json::Value> {
+        let eff = crate::settings::effective(settings_file);
+        let limit: usize = eff
+            .get("ABUSE_ALERT_PER_HOUR")
+            .and_then(|(v, _)| v.parse().ok())
+            .unwrap_or(0);
+        if limit == 0 || !self.enabled() {
+            return None;
+        }
+        let now = Utc::now();
+        let records = self.query(1, now).await;
+        blocked_summary(&records, now.timestamp(), limit)
+    }
+
     pub fn spawn(self: &Arc<Self>, cfg: Config, media: Arc<crate::media::MediaMonitor>) {
         if !self.enabled() {
             tracing::info!("Anrufverlauf ist ausgeschaltet (CDR_RETENTION_DAYS=0)");
@@ -158,21 +178,7 @@ impl CdrStore {
                 tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
             }
         });
-        // Warnung bei auffällig vielen Auslandsanrufen (alle 5 Minuten prüfen)
-        let store = Arc::clone(self);
-        let settings_file = cfg.settings_file.clone();
-        tokio::spawn(async move {
-            loop {
-                if let Some(a) = store.fraud_alert(&settings_file).await {
-                    tracing::warn!(
-                        "Missbrauchsverdacht: {} Anrufe ins Ausland in der letzten Stunde (Grenze {})",
-                        a["count"],
-                        a["limit"]
-                    );
-                }
-                tokio::time::sleep(Duration::from_secs(300)).await;
-            }
-        });
+        // Warnungen bei Missbrauchsverdacht prüft alert.rs
         // Gesprächseinträge mit den Angaben der B-Seite zusammenführen und speichern
         let store = Arc::clone(self);
         tokio::spawn(async move {
@@ -310,6 +316,33 @@ impl CdrStore {
     }
 }
 
+/// Zählt die abgewiesenen Anrufe der letzten Stunde nach Grund; `None` bis zur Grenze.
+pub fn blocked_summary(records: &[Record], now: i64, limit: usize) -> Option<serde_json::Value> {
+    let recent: Vec<&Record> = records
+        .iter()
+        .filter(|r| r.start >= now - 3600 && !r.blocked.is_empty())
+        .collect();
+    if recent.len() <= limit {
+        return None;
+    }
+    let mut kinds: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    let mut sources: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for r in &recent {
+        *kinds.entry(r.blocked.as_str()).or_default() += 1;
+        *sources.entry(r.from.as_str()).or_default() += 1;
+    }
+    // Häufigste Absender zuerst (höchstens fünf)
+    let mut top: Vec<(&str, usize)> = sources.into_iter().collect();
+    top.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    top.truncate(5);
+    Some(serde_json::json!({
+        "count": recent.len(),
+        "limit": limit,
+        "kinds": kinds,
+        "top": top.iter().map(|(f, n)| serde_json::json!({ "from": f, "count": n })).collect::<Vec<_>>(),
+    }))
+}
+
 /// Anruf aus Teams an eine ausländische Nummer (E.164 ohne die eigene Ländervorwahl).
 fn is_foreign_outbound(r: &Record, home_prefix: &str) -> bool {
     let to = if let Some(rest) = r.to.strip_prefix("00") {
@@ -396,6 +429,7 @@ pub fn record_from_event(ev: &HashMap<String, String>) -> Option<Record> {
     let to = first(&[
         "variable_teams_dest",
         "variable_provider_dest",
+        "variable_sbc_blocked_to",
         "Caller-Destination-Number",
     ]);
     // Ursache der Gegenseite ist aussagekräftiger (z. B. USER_BUSY statt NORMAL_CLEARING)
@@ -419,6 +453,7 @@ pub fn record_from_event(ev: &HashMap<String, String>) -> Option<Record> {
         uuid: g("Unique-ID").to_string(),
         recorded: g("variable_sbc_record") == "true",
         audio: String::new(),
+        blocked: g("variable_sbc_blocked").to_string(),
         hangup_by: g("variable_sip_hangup_disposition").to_string(),
         a: Some(leg_from_event(ev)),
         b: None,
@@ -542,6 +577,7 @@ mod tests {
             uuid: String::new(),
             recorded: false,
             audio: String::new(),
+            blocked: String::new(),
             hangup_by: String::new(),
             a: None,
             b: None,
@@ -554,6 +590,51 @@ mod tests {
         r.to = "+4930123456".into();
         r.direction = "provider-teams".into();
         assert!(!is_foreign_outbound(&r, "+41"));
+    }
+
+    #[test]
+    fn blocked_calls_are_counted() {
+        let ev = ev(&[
+            ("Event-Name", "CHANNEL_HANGUP_COMPLETE"),
+            ("Call-Direction", "inbound"),
+            ("Caller-Context", "from-teams"),
+            ("Caller-Caller-ID-Number", "+41445550161"),
+            ("Caller-Destination-Number", "sbc-blocked-limit-user"),
+            ("variable_sbc_blocked", "limit_user"),
+            ("variable_sbc_blocked_to", "+4930123456"),
+            ("variable_start_epoch", "1000"),
+        ]);
+        let r = record_from_event(&ev).unwrap();
+        assert_eq!(r.blocked, "limit_user");
+        assert_eq!(
+            r.to, "+4930123456",
+            "Ziel vor der Weiterleitung, nicht das interne Ziel"
+        );
+        assert_eq!(r.direction, "teams-provider");
+
+        let mk = |start: i64, blocked: &str, from: &str| Record {
+            start,
+            from: from.into(),
+            blocked: blocked.into(),
+            ..Record::default()
+        };
+        let now = 10_000;
+        let rows = vec![
+            mk(now - 60, "country", "+41445550161"),
+            mk(now - 120, "country", "+41445550161"),
+            mk(now - 180, "premium", "+41445550162"),
+            mk(now - 240, "", "+41445550163"),
+            mk(now - 7200, "country", "+41445550164"),
+        ];
+        assert!(
+            blocked_summary(&rows, now, 3).is_none(),
+            "drei sind nicht mehr als drei"
+        );
+        let a = blocked_summary(&rows, now, 2).unwrap();
+        assert_eq!(a["count"], 3);
+        assert_eq!(a["kinds"]["country"], 2);
+        assert_eq!(a["top"][0]["from"], "+41445550161");
+        assert_eq!(a["top"][0]["count"], 2);
     }
 
     #[tokio::test]
@@ -583,6 +664,7 @@ mod tests {
             uuid: String::new(),
             recorded: false,
             audio: String::new(),
+            blocked: String::new(),
             hangup_by: String::new(),
             a: None,
             b: None,

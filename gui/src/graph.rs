@@ -4,6 +4,8 @@
 //! Die App meldet sich mit ihrem Zertifikat an (Client Credentials). Benötigte
 //! Anwendungsberechtigungen: TeamsTelephoneNumber.Read.All, GroupMember.Read.All,
 //! User.Read.All und für die Ablage Sites.Selected (nur für die eine Site freigegeben).
+//! Für Warnungen per E-Mail das Exchange-Recht «Application Mail.Send», beschränkt auf das
+//! Absenderpostfach (RBAC für Anwendungen, keine tenantweite Graph-Berechtigung).
 
 use std::{
     collections::{HashMap, HashSet},
@@ -334,6 +336,34 @@ impl Graph {
             reqwest::Method::PATCH,
             &format!("/drives/{drive}/items/{item}/listItem/fields"),
             Some(fields),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// Text-E-Mail aus dem Postfach `from` (ohne Kopie in «Gesendete Elemente»)
+    pub async fn send_mail(
+        &self,
+        from: &str,
+        to: &[String],
+        subject: &str,
+        body: &str,
+    ) -> Result<(), String> {
+        if !crate::settings::valid_mail(from) || to.iter().any(|t| !crate::settings::valid_mail(t))
+        {
+            return Err("ungültige E-Mail-Adresse".into());
+        }
+        self.request(
+            reqwest::Method::POST,
+            &format!("/users/{from}/sendMail"),
+            Some(&json!({
+                "message": {
+                    "subject": subject,
+                    "body": { "contentType": "Text", "content": body },
+                    "toRecipients": to.iter().map(|a| json!({ "emailAddress": { "address": a } })).collect::<Vec<_>>(),
+                },
+                "saveToSentItems": false,
+            })),
         )
         .await
         .map(|_| ())

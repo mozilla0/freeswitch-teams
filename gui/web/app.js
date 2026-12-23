@@ -291,8 +291,16 @@ async function refreshStatus() {
   } else if (st.fraud_alert) {
     setBanner(t("banner.fraud", numCH(st.fraud_alert.count), numCH(st.fraud_alert.limit)), true,
       isAdmin() ? { label: t("openHistory"), run: () => switchTab("history") } : null);
+  } else if (st.abuse_alert) {
+    const top = (st.abuse_alert.top || [])[0];
+    setBanner(t("banner.abuse", numCH(st.abuse_alert.count), numCH(st.abuse_alert.limit), (top && top.from) || "–"), true,
+      isAdmin() ? { label: t("openHistory"), run: () => switchTab("history") } : null);
   } else if (st.tls_verify_off) {
     setBanner(t("banner.tlsOff"), true);
+  } else if (st.rtp_unprotected) {
+    setBanner(t("banner.rtpOn"), true);
+  } else if (st.provider_open) {
+    setBanner(t("banner.providerOpen"), true);
   } else if (typeof entraDays === "number" && entraDays <= 30) {
     setBanner(t("banner.entraCert", entraDays), entraDays <= 14);
   } else {
@@ -458,6 +466,11 @@ const CAUSES = {
 };
 
 function historyResult(c) {
+  if (c.blocked) {
+    const p = pill(t(`blocked.${c.blocked}`), "bad");
+    p.title = [c.cause, c.sip_status && `SIP ${c.sip_status}`].filter(Boolean).join(" · ");
+    return p;
+  }
   if (c.answer > 0 && (c.cause === "NORMAL_CLEARING" || c.cause === "SUCCESS" || !c.cause)) {
     return pill(t("hist.answered"), "ok");
   }
@@ -502,6 +515,7 @@ function region(c) {
 }
 
 function resultKind(c) {
+  if (c.blocked) return "blocked";
   if (c.answer > 0) return "answered";
   if (c.cause === "USER_BUSY") return "busy";
   if (["NO_ANSWER", "NO_USER_RESPONSE", "ORIGINATOR_CANCEL"].includes(c.cause)) return "missed";
@@ -670,7 +684,7 @@ function exportHistory() {
   const lines = rows.map((c) => {
     const p = side(c, "provider"); const tm = side(c, "teams");
     return [c.node, iso(c.start), iso(c.answer), iso(c.end), c.billsec, directionText(c.direction), c.from, c.to,
-      c.cause, c.sip_status, hangupText(c.hangup_by), region(c) === "inland" ? t("hist.inland") : region(c) === "ausland" ? t("hist.abroad") : "", c.codec, translateServer(c.audio), c.recorded ? t("yes") : t("no"),
+      c.blocked ? t(`blocked.${c.blocked}`) : c.cause, c.sip_status, hangupText(c.hangup_by), region(c) === "inland" ? t("hist.inland") : region(c) === "ausland" ? t("hist.abroad") : "", c.codec, translateServer(c.audio), c.recorded ? t("yes") : t("no"),
       p.ip, p.user_agent, p.rx_packets, p.rx_flaws, p.mos, tm.ip, tm.gateway, tm.rx_packets, tm.rx_flaws, tm.mos,
       tm.srtp === undefined ? "" : (tm.srtp ? t("yes") : t("no")), c.call_id, c.uuid];
   });

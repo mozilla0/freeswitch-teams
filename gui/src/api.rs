@@ -587,6 +587,15 @@ pub async fn node_status(state: &AppState) -> ApiResult<Value> {
             .map(|(v, _)| v == "none")
             .unwrap_or(false),
         "fraud_alert": state.cdr.fraud_alert(&cfg.settings_file).await,
+        "abuse_alert": state.cdr.abuse_alert(&cfg.settings_file).await,
+        "provider_open": settings::effective(&cfg.settings_file)
+            .get("PROVIDER_ALLOWED_CIDRS")
+            .map(|(v, _)| v.trim().is_empty())
+            .unwrap_or(true),
+        "rtp_unprotected": settings::effective(&cfg.settings_file)
+            .get("RTP_AUTO_ADJUST")
+            .map(|(v, _)| v == "on")
+            .unwrap_or(false),
         "gui_version": crate::version::VERSION,
         "recording": recording,
         "settings_hash": state.cluster.as_ref().map(|c| crate::cluster::settings_hash(

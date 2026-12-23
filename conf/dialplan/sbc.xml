@@ -137,7 +137,8 @@
 
     <extension name="unknown-destination">
       <condition>
-        <action application="log" data="WARNING Unbekannte Zielnummer vom Provider: ${destination_number}"/>
+        <action application="set" data="sbc_blocked=unknown_destination"/>
+        <action application="log" data="WARNING Unbekannte Zielnummer vom Provider: ${destination_number} von ${network_addr}"/>
         <action application="respond" data="404"/>
       </condition>
     </extension>
@@ -152,6 +153,19 @@
     =====================================================================
   -->
   <context name="from-teams">
+
+    <!--
+      Grenze für gleichzeitige Gespräche erreicht (Ziel der Weiterleitung aus «limit»).
+      Steht zuoberst, damit die übrigen Regeln nach der Weiterleitung nicht erneut laufen.
+    -->
+    <extension name="blocked-limit">
+      <condition field="destination_number" expression="^sbc-blocked-limit-(total|user)$">
+        <action application="set" data="sbc_blocked=limit_$1"/>
+        <action application="set" data="sbc_blocked_to=${e164_dest}"/>
+        <action application="log" data="WARNING Missbrauchsschutz: Grenze gleichzeitiger Gespräche erreicht ($1) für ${sbc_blocked_to} von ${caller_id_number}"/>
+        <action application="hangup" data="USER_BUSY"/>
+      </condition>
+    </extension>
 
     <extension name="init" continue="true">
       <condition>
@@ -168,7 +182,8 @@
     <extension name="block-premium">
       <condition field="${block_premium}" expression="^true$"/>
       <condition field="destination_number" expression="^(\+$${default_country_code}|00$${default_country_code}|0)90[016]\d*$">
-        <action application="log" data="WARNING Gesperrte Mehrwertnummer: ${destination_number}"/>
+        <action application="set" data="sbc_blocked=premium"/>
+        <action application="log" data="WARNING Missbrauchsschutz: gesperrte Mehrwertnummer ${destination_number} von ${caller_id_number}"/>
         <action application="respond" data="403"/>
       </condition>
     </extension>
@@ -195,6 +210,7 @@
     <!-- Gesperrte Vorwahlen (BLOCKED_PREFIXES), z. B. Satellitennetze -->
     <extension name="block-prefix">
       <condition field="${e164_dest}" expression="$${blocked_prefix_regex}">
+        <action application="set" data="sbc_blocked=prefix"/>
         <action application="log" data="WARNING Missbrauchsschutz: gesperrte Vorwahl ${e164_dest} von ${caller_id_number}"/>
         <action application="respond" data="403"/>
       </condition>
@@ -202,6 +218,7 @@
     <!-- Nur erlaubte Länder (ALLOWED_COUNTRY_CODES) -->
     <extension name="block-country">
       <condition field="${e164_dest}" expression="$${intl_deny_regex}">
+        <action application="set" data="sbc_blocked=country"/>
         <action application="log" data="WARNING Missbrauchsschutz: Land nicht erlaubt ${e164_dest} von ${caller_id_number}"/>
         <action application="respond" data="403"/>
       </condition>
@@ -213,13 +230,13 @@
     <extension name="limit-total" continue="true">
       <condition field="${e164_dest}" expression="^\+"/>
       <condition field="${max_outbound_calls}" expression="^[1-9]\d*$">
-        <action application="limit" data="hash sbc_outbound total $${max_outbound_calls} !USER_BUSY"/>
+        <action application="limit" data="hash sbc_outbound total $${max_outbound_calls} sbc-blocked-limit-total XML from-teams"/>
       </condition>
     </extension>
     <extension name="limit-user" continue="true">
       <condition field="${e164_dest}" expression="^\+"/>
       <condition field="${max_calls_per_user}" expression="^[1-9]\d*$">
-        <action application="limit" data="hash sbc_user ${caller_id_number} $${max_calls_per_user} !USER_BUSY"/>
+        <action application="limit" data="hash sbc_user ${caller_id_number} $${max_calls_per_user} sbc-blocked-limit-user XML from-teams"/>
       </condition>
     </extension>
     <!-- Höchstdauer (0 = aus) -->
