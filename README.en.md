@@ -458,7 +458,7 @@ The most expensive case is a hijacked Teams account calling abroad. The SBC limi
 | Concurrent calls | Per caller `MAX_CALLS_PER_USER`, in total `MAX_OUTBOUND_CALLS` – further calls get "busy" |
 | Duration | Outbound calls end after `MAX_CALL_MINUTES` |
 | Warning | More than `FRAUD_ALERT_PER_HOUR` international calls or more than `ABUSE_ALERT_PER_HOUR` rejected calls per hour: red notice in the overview, log entry, optionally an e-mail |
-| Media | `RTP_AUTO_ADJUST=safe`: voice packets only from the address in the SDP, other sources are discarded (RTP bleed/inject, CVE-2026-119293) |
+| Media | `RTP_AUTO_ADJUST=safe` (provider side; Teams is protected by ICE and SRTP): voice packets only from the address in the SDP, other sources are discarded (RTP bleed/inject, CVE-2026-119293) |
 
 Emergency and short numbers (112, 117, 118, 144 …) are exempt from limits and maximum duration.
 

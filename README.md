@@ -458,7 +458,7 @@ Der teuerste Fall ist ein gekapertes Teams-Konto, das ins Ausland telefoniert. D
 | Gleichzeitige Gespräche | Pro Absender `MAX_CALLS_PER_USER`, insgesamt `MAX_OUTBOUND_CALLS` – weitere Anrufe erhalten «besetzt» |
 | Dauer | Gespräche nach aussen enden nach `MAX_CALL_MINUTES` |
 | Warnung | Mehr als `FRAUD_ALERT_PER_HOUR` Auslandsanrufe oder mehr als `ABUSE_ALERT_PER_HOUR` abgewiesene Anrufe pro Stunde: roter Hinweis in der Übersicht, Eintrag im Log, auf Wunsch E-Mail |
-| Medien | `RTP_AUTO_ADJUST=safe`: Sprachpakete nur von der Adresse aus dem SDP, fremde Quellen werden verworfen (RTP Bleed/Inject, CVE-2026-119293) |
+| Medien | `RTP_AUTO_ADJUST=safe` (Provider-Seite; Teams ist mit ICE und SRTP geschützt): Sprachpakete nur von der Adresse aus dem SDP, fremde Quellen werden verworfen (RTP Bleed/Inject, CVE-2026-119293) |
 
 Notrufe und Kurznummern (112, 117, 118, 144 …) sind von Begrenzungen und Höchstdauer ausgenommen.
 

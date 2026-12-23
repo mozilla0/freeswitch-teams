@@ -143,7 +143,7 @@ render_config() {
   # Wartemusik, wenn die Gegenseite hält (true/false)
   export HOLD_MUSIC="${HOLD_MUSIC:-true}"
 
-  # Schutz vor RTP-Übernahme (RTP Bleed/Inject):
+  # Schutz vor RTP-Übernahme (RTP Bleed/Inject), nur Provider-Seite (Teams: ICE und SRTP):
   #   safe = Medien nur von der Adresse aus dem SDP übernehmen, fremde Quellen verwerfen (Standard)
   #   off  = Medienadresse nie umlernen (alle Gegenstellen mit öffentlicher Adresse)
   #   on   = altes Verhalten von FreeSWITCH (lernt jede Quelle, nur für Gegenstellen hinter NAT)

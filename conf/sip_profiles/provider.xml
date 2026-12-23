@@ -51,7 +51,7 @@
     <param name="inbound-late-negotiation" value="true"/>
     <param name="rtp-timer-name" value="soft"/>
     <!-- Medienadresse nicht von fremden Quellen umlernen lassen (RTP_AUTO_ADJUST) -->
-    <param name="disable-rtp-auto-adjust" value="$${rtp_autoadj_disable}"/>
+    <param name="disable-rtp-auto-adjust" value="$${provider_rtp_autoadj_disable}"/>
     <param name="dtmf-type" value="rfc2833"/>
     <param name="rfc2833-pt" value="101"/>
     <param name="liberal-dtmf" value="true"/>

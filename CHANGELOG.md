@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.16.3] – 2026-12-23
+
+### Behoben
+
+- Kein Ton von Teams bei Anrufen aus Teams (seit 0.16.0): Der Schutz vor RTP-Übernahme galt auch für die Teams-Seite. Dort wählt ICE die Medienadresse, die vom SDP abweichen kann; der SBC verwarf deshalb die Sprache von Teams. `RTP_AUTO_ADJUST` gilt neu nur für die Provider-Seite; auf der Teams-Seite schützen ICE und SRTP
+
 ## [0.16.2] – 2026-12-23
 
 ### Behoben
