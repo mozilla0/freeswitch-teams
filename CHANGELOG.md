@@ -17,6 +17,7 @@ Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog]
 
 ### Geändert
 
+- `deploy/ops.sh` führt git als Besitzer des Repos aus, auch wenn es als root läuft (z. B. aus der Fernwartung); ein fehlgeschlagenes `git pull` bricht das Update nicht mehr ab, die Images werden trotzdem aktualisiert
 - `scripts/firewall.sh` übernimmt in der Weboberfläche geänderte Provider-Netze, prüft alle Netze und Ports vor dem Laden und fasst überlappende Netze zusammen. `deploy/ops.sh update` lädt eine eingerichtete Firewall nach dem Update neu
 
 ### Sicherheit

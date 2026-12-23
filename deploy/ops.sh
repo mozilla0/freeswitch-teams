@@ -32,6 +32,17 @@ image_of() {
   printf '%s' "$img"
 }
 
+# git als Besitzer des Repos ausführen (als root sonst «dubious ownership» und Dateien mit falschem Besitzer)
+git_repo() {
+  local owner
+  owner="$(stat -c %U .)"
+  if [ "$(id -u)" = 0 ] && [ "$owner" != root ]; then
+    sudo -u "$owner" git "$@"
+  else
+    git "$@"
+  fi
+}
+
 check_no_secret() {
   if grep -Eq '^(ENTRA_CLIENT_SECRET|CLIENT_SECRET|GUI_CLIENT_SECRET|GUI_OIDC_SECRET)=.+' .env; then
     echo "FEHLER: In der .env ist ein Client-Secret konfiguriert. Erst auf Zertifikat umstellen (README «Von Client-Geheimnis auf Zertifikat»)." >&2
@@ -223,7 +234,7 @@ save_rollback_point() {
     fi
   done
   if [ -f "$OPS_DIR/rollback.new" ]; then mv "$OPS_DIR/rollback.new" "$OPS_DIR/rollback"; fi
-  if [ -d .git ]; then git rev-parse HEAD > "$OPS_DIR/rollback-rev"; fi
+  if [ -d .git ]; then git_repo rev-parse HEAD > "$OPS_DIR/rollback-rev"; fi
 }
 
 cmd_rollback() {
@@ -235,7 +246,7 @@ cmd_rollback() {
     echo "$s ← $ref"
   done < "$OPS_DIR/rollback"
   if [ -d .git ] && [ -f "$OPS_DIR/rollback-rev" ]; then
-    git checkout "$(cat "$OPS_DIR/rollback-rev")" -- conf docker-compose.yml docker scripts deploy
+    git_repo checkout "$(cat "$OPS_DIR/rollback-rev")" -- conf docker-compose.yml docker scripts deploy
     echo "Konfiguration auf $(cut -c1-7 "$OPS_DIR/rollback-rev") zurückgesetzt."
   fi
   docker compose up -d --no-build
@@ -246,7 +257,7 @@ cmd_update() {
   check_no_secret
   cmd_backup
   save_rollback_point
-  if [ -d .git ]; then git pull --ff-only; fi
+  if [ -d .git ]; then git_repo pull --ff-only -q || echo "Hinweis: git pull fehlgeschlagen, nur die Images werden aktualisiert."; fi
   check_no_secret
   docker compose pull
   docker compose up -d --no-build
