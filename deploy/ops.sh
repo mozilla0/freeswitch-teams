@@ -141,7 +141,10 @@ cmd_audit() {
     warn "Event Socket (8021) lauscht auf allen Adressen"
   else ok "Event Socket nur lokal"; fi
   port="$(get_env GUI_BIND)"; port="${port:-127.0.0.1:8088}"
-  case "$port" in 127.*|localhost*|\[::1\]*) ok "Weboberfläche nur lokal ($port, Zugriff über Reverse Proxy)" ;; *) warn "Weboberfläche lauscht auf $port – nur hinter Reverse Proxy betreiben" ;; esac
+  case "$port" in
+    127.*|localhost*|\[::1\]*) ok "Weboberfläche nur lokal ($port, Zugriff über Reverse Proxy)" ;;
+    10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) ok "Weboberfläche nur im internen Netz ($port, z. B. Docker-Bridge für den Reverse Proxy)" ;;
+    *) warn "Weboberfläche lauscht auf $port – nur hinter Reverse Proxy betreiben" ;; esac
   if [ "$(id -u)" = 0 ]; then
     if nft list table inet freeswitch_teams >/dev/null 2>&1; then ok "Firewall-Tabelle freeswitch_teams geladen"
     else warn "Firewall-Tabelle fehlt (sudo scripts/firewall.sh)"; fi

@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.16.1] – 2026-12-23
+
+### Behoben
+
+- `deploy/ops.sh audit`: Lauscht die Weboberfläche auf einer privaten Adresse (z. B. der Docker-Bridge für den Reverse Proxy), gilt das nicht mehr als Warnung
+
 ## [0.16.0] – 2026-12-23
 
 ### Neu
